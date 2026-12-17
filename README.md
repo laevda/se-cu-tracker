@@ -48,7 +48,7 @@ se:cu tracker помогает учитывать рабочее время, о�
 
 ## Системные требования
 
-- macOS 27 или новее.
+- macOS 14 (Sonoma) или новее.
 - Mac с процессором Apple Silicon.
 
 ## Установка
@@ -121,7 +121,7 @@ The application interface is currently available in **Russian only**.
 
 ## Requirements
 
-- macOS 27 or later.
+- macOS 14 (Sonoma) or later.
 - Mac with Apple Silicon.
 
 ## Privacy
