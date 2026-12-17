@@ -6,6 +6,17 @@ import PDFKit
 import UniformTypeIdentifiers
 import CoreText
 
+private struct HistoryPresentation: Identifiable {
+    let id = UUID()
+    let project: WorkTask?
+}
+
+private struct SidebarClientGroup: Identifiable {
+    let id: String
+    let title: String
+    let tasks: [WorkTask]
+}
+
 struct ContentView: View {
 
     @Environment(\.modelContext) private var modelContext
@@ -15,6 +26,9 @@ struct ContentView: View {
 
     @Query(sort: \TimeEntry.startDate, order: .reverse)
     private var entries: [TimeEntry]
+
+    @Query(sort: \Client.name)
+    private var clients: [Client]
 
     @ObservedObject var timerService: TimerService
 
@@ -26,7 +40,6 @@ struct ContentView: View {
     @State private var selectedTaskID: PersistentIdentifier?
     @State private var showingNewTask = false
     @State private var editingTask: WorkTask?
-    @State private var showingHistory = false
     @State private var showingClients = false
     @State private var showingSettings = false
     @State private var taskToDelete: WorkTask?
@@ -38,6 +51,23 @@ struct ContentView: View {
     @State private var showingActiveSessionWarning = false
     @State private var reportDocument = DashboardReportFileDocument(data: Data())
     @State private var showingReportExporter = false
+    @State private var reportFilenameOverride: String?
+
+    @State private var isSelectingTasks = false
+    @State private var selectedTaskIDs: Set<PersistentIdentifier> = []
+    @State private var selectionAnchorTaskID: PersistentIdentifier?
+    @State private var showingBulkDeleteConfirmation = false
+    @State private var bulkActionWarning = "На этом проекте ещё идёт рабочая сессия или стоит пауза. Сначала заверши её, чтобы сохранить время."
+
+    @State private var isActiveTasksExpanded = true
+    @State private var isArchivedTasksExpanded = false
+    @State private var historyRequest: HistoryPresentation?
+    @State private var showingSync = false
+    @State private var editingDashboardEntry: TimeEntry?
+
+    private var selectedTasks: [WorkTask] {
+        tasks.filter { selectedTaskIDs.contains($0.persistentModelID) }
+    }
 
     private var activeTasks: [WorkTask] {
         tasks.filter { !$0.isPaid }
@@ -47,17 +77,35 @@ struct ContentView: View {
         tasks.filter { $0.isPaid }
     }
 
+    private func clientGroups(for source: [WorkTask]) -> [SidebarClientGroup] {
+        let grouped = Dictionary(grouping: source) { task in
+            task.client.map { String(describing: $0.persistentModelID) } ?? "__no_client__"
+        }
+        return grouped.map { key, groupedTasks in
+            let clientName = groupedTasks.first?.client?.name ?? "Без клиента"
+            return SidebarClientGroup(
+                id: key,
+                title: clientName,
+                tasks: groupedTasks.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            )
+        }
+        .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+    }
+
     var body: some View {
 
         NavigationSplitView {
 
             sidebar
+                .navigationSplitViewColumnWidth(min: 230, ideal: sidebarIdealWidth, max: 430)
 
         } detail: {
 
             dashboard
 
         }
+        .background(WindowTitleHider())
+        .navigationTitle("")
 
         .sheet(isPresented: $showingNewTask) {
 
@@ -71,10 +119,27 @@ struct ContentView: View {
 
         }
 
-        .sheet(isPresented: $showingHistory) {
+        .sheet(item: $historyRequest) { request in
+            HistoryView(project: request.project, initialEntries: entries)
+                .id(request.id)
+        }
 
-            HistoryView()
+        .sheet(isPresented: $showingSync) {
+            SyncSettingsView(
+                folderManager: syncFolderManager,
+                isSyncing: isSyncing,
+                syncMessage: syncMessage,
+                onSynchronize: synchronizeData,
+                onRestoreBackup: restoreSyncBackup
+            )
+        }
 
+        .sheet(item: $editingDashboardEntry) { entry in
+            EditTimeEntryView(
+                entry: entry,
+                clients: clients,
+                tasks: tasks
+            )
         }
 
         .sheet(isPresented: $showingClients) {
@@ -156,18 +221,27 @@ struct ContentView: View {
         }
 
         .alert(
-            "Нельзя архивировать проект",
+            "Действие недоступно",
             isPresented: $showingActiveSessionWarning
         ) {
 
             Button("Понятно", role: .cancel) {}
 
         } message: {
+            Text(bulkActionWarning)
+        }
 
-            Text(
-                "На этом проекте ещё идёт рабочая сессия или стоит пауза. Сначала заверши её, чтобы сохранить время."
-            )
-
+        .confirmationDialog(
+            "Удалить выбранные проекты?",
+            isPresented: $showingBulkDeleteConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Удалить проекты (\(selectedTasks.count))", role: .destructive) {
+                deleteSelectedTasks()
+            }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("Будут удалены выбранные проекты и связанные с ними записи. Это действие нельзя отменить.")
         }
 
         .onAppear {
@@ -189,96 +263,89 @@ struct ContentView: View {
 
         VStack(spacing: 0) {
 
-            HStack {
+            ZStack {
+                if selectedTaskIDs.isEmpty {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 0) {
+                                Text("se")
+                                Text(":").foregroundColor(.red)
+                                Text("cu tracker")
+                            }
+                            .font(.system(size: 20, weight: .semibold))
+                        }
 
-                VStack(
-                    alignment: .leading,
-                    spacing: 2
-                ) {
+                        Spacer()
 
-                    Text("Time Tracker")
-                        .font(.headline)
+                        Button {
+                            selectedTaskID = nil
+                            finishTaskSelection()
+                        } label: {
+                            Image(systemName: "house")
+                        }
+                        .buttonStyle(.borderless)
+                        .help("На главный экран")
 
-                    Text("Рабочее время")
-                        .font(.caption)
-                        .foregroundStyle(Color.secondary)
-
+                        Button {
+                            showingNewTask = true
+                        } label: {
+                            Image(systemName: "plus")
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Новый проект")
+                    }
+                    .transition(.asymmetric(
+                        insertion: .move(edge: .leading).combined(with: .opacity),
+                        removal: .move(edge: .leading).combined(with: .opacity)
+                    ))
+                } else {
+                    taskSelectionControls
+                        .transition(.asymmetric(
+                            insertion: .move(edge: .leading).combined(with: .opacity),
+                            removal: .move(edge: .leading).combined(with: .opacity)
+                        ))
                 }
-
-                Spacer()
-
-                Button {
-
-                    showingNewTask = true
-
-                } label: {
-
-                    Image(systemName: "plus")
-
-                }
-                .buttonStyle(.borderless)
-                .help("Новая задача")
             }
-            .padding(16)
+            .padding(.horizontal, 16)
+            .frame(height: 62)
+            .clipped()
+            .animation(.snappy(duration: 0.24), value: selectedTaskIDs.isEmpty)
 
             Divider()
 
             List {
-
-                Section("Задачи") {
-
+                DisclosureGroup(isExpanded: $isActiveTasksExpanded) {
                     if activeTasks.isEmpty {
-
                         Text("Нет активных задач")
                             .font(.caption)
                             .foregroundStyle(Color.secondary)
                             .listRowBackground(Color.clear)
-
                     } else {
-
-                        ForEach(activeTasks) { task in
-
-                            sidebarTaskRow(
-                                task,
-                                isArchived: false
-                            )
-                        }
+                        clientGroupRows(activeTasks, isArchived: false)
                     }
+                } label: {
+                    Text("Задачи")
+                        .font(.headline)
                 }
 
-                Section {
-
+                DisclosureGroup(isExpanded: $isArchivedTasksExpanded) {
                     if archivedTasks.isEmpty {
-
                         Text("Архив пуст")
                             .font(.caption)
                             .foregroundStyle(Color.secondary)
                             .listRowBackground(Color.clear)
-
                     } else {
-
-                        ForEach(archivedTasks) { task in
-
-                            sidebarTaskRow(
-                                task,
-                                isArchived: true
-                            )
-                        }
+                        clientGroupRows(archivedTasks, isArchived: true)
                     }
-
-                } header: {
-
+                } label: {
                     Text("Архив")
-
+                        .font(.headline)
                 }
             }
             .listStyle(.sidebar)
-
-            Divider()
-
-            syncFolderControl
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
+            .onExitCommand {
+                finishTaskSelection()
+            }
 
             Divider()
 
@@ -288,9 +355,14 @@ struct ContentView: View {
                     title: "История",
                     icon: "clock.arrow.circlepath"
                 ) {
+                    historyRequest = HistoryPresentation(project: nil)
+                }
 
-                    showingHistory = true
-
+                sidebarButton(
+                    title: "Синхронизация",
+                    icon: "arrow.triangle.2.circlepath.icloud"
+                ) {
+                    showingSync = true
                 }
 
                 sidebarButton(
@@ -316,197 +388,447 @@ struct ContentView: View {
         .frame(minWidth: 230)
     }
 
+    private var sidebarIdealWidth: CGFloat {
+        let font = NSFont.systemFont(ofSize: 13)
+        let widestTask = tasks.map { task in
+            let taskWidth = (task.name as NSString).size(withAttributes: [.font: font]).width
+            let clientWidth = ((task.client?.name ?? "") as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 10)]).width
+            let paidWidth: CGFloat = task.isPaid ? 58 : 0
+            return taskWidth + min(clientWidth, 150) + paidWidth + 92
+        }.max() ?? 230
+        return min(430, max(230, widestTask))
+    }
+
+    // MARK: - Multi-project Selection
+
+    private var taskSelectionControls: some View {
+        let allPaid = !selectedTasks.isEmpty && selectedTasks.allSatisfy(\.isPaid)
+        let allUnpaid = !selectedTasks.isEmpty && selectedTasks.allSatisfy { !$0.isPaid }
+        let allSelected = selectedTaskIDs.count == tasks.count && !tasks.isEmpty
+
+        return VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 7) {
+                Text("Выбрано: \(selectedTaskIDs.count)")
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+                Spacer(minLength: 2)
+                Button {
+                    if allSelected {
+                        finishTaskSelection()
+                    } else {
+                        selectedTaskIDs = Set(tasks.map(\.persistentModelID))
+                        isSelectingTasks = true
+                    }
+                } label: {
+                    Label(allSelected ? "Снять всё" : "Выбрать всё", systemImage: allSelected ? "checkmark.circle.fill" : "checkmark.circle")
+                        .labelStyle(.titleAndIcon)
+                        .font(.caption)
+                }
+                .buttonStyle(.plain)
+                .help(allSelected ? "Снять всё выделение" : "Выбрать все проекты")
+            }
+
+            HStack(spacing: 10) {
+                Button {
+                    showingBulkDeleteConfirmation = true
+                } label: {
+                    Image(systemName: "trash")
+                        .frame(width: 26, height: 22)
+                }
+                .tint(.red)
+                .help("Удалить выбранные проекты")
+
+                if allUnpaid {
+                    Button { setSelectedTasksPaid(true) } label: {
+                        Image(systemName: "checkmark.seal")
+                            .frame(width: 26, height: 22)
+                    }
+                    .help("Переместить в оплаченные")
+                } else if allPaid {
+                    Button { setSelectedTasksPaid(false) } label: {
+                        Image(systemName: "arrow.uturn.backward")
+                            .frame(width: 26, height: 22)
+                    }
+                    .help("Вернуть в неоплаченные")
+                }
+
+                Spacer(minLength: 0)
+
+                if allPaid || allUnpaid {
+                    Menu {
+                        Button("Отдельные PDF в папку…", systemImage: "doc.on.doc") {
+                            exportSelectedTasksSeparately()
+                        }
+                        Button("Один общий PDF…", systemImage: "doc.richtext") {
+                            exportCombinedSelectedTasks()
+                        }
+                    } label: {
+                        Label("Экспорт", systemImage: "arrow.down.doc")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.accentColor)
+                    .help("Экспорт отчётов")
+                }
+            }
+            .buttonStyle(.bordered)
+        }
+        .padding(.horizontal, 0)
+        .padding(.vertical, 2)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func handleTaskRowTap(_ task: WorkTask) {
+        let id = task.persistentModelID
+        let modifiers = NSEvent.modifierFlags
+        let shiftPressed = modifiers.contains(.shift)
+        let togglePressed = modifiers.contains(.command) || modifiers.contains(.control)
+
+        guard isSelectingTasks || shiftPressed || togglePressed else {
+            selectedTaskID = id
+            return
+        }
+
+        if !isSelectingTasks {
+            isSelectingTasks = true
+            selectedTaskIDs.removeAll()
+            if let selectedTaskID,
+               tasks.contains(where: { $0.persistentModelID == selectedTaskID }) {
+                selectedTaskIDs.insert(selectedTaskID)
+                selectionAnchorTaskID = selectedTaskID
+            }
+        }
+
+        let orderedTasks = orderedSidebarTasks
+
+        if shiftPressed, let anchorID = selectionAnchorTaskID,
+           let anchorIndex = orderedTasks.firstIndex(where: { $0.persistentModelID == anchorID }),
+           let targetIndex = orderedTasks.firstIndex(where: { $0.persistentModelID == id }) {
+            let lower = min(anchorIndex, targetIndex)
+            let upper = max(anchorIndex, targetIndex)
+            for item in orderedTasks[lower...upper] {
+                selectedTaskIDs.insert(item.persistentModelID)
+            }
+        } else if togglePressed || isSelectingTasks {
+            toggleTaskSelection(task)
+        } else {
+            selectedTaskIDs.insert(id)
+        }
+
+        if shiftPressed {
+            if selectionAnchorTaskID == nil, !selectedTaskIDs.isEmpty {
+                selectionAnchorTaskID = id
+            }
+        } else {
+            selectionAnchorTaskID = selectedTaskIDs.isEmpty ? nil : id
+        }
+    }
+
+    private var orderedSidebarTasks: [WorkTask] {
+        let active = clientGroups(for: activeTasks).flatMap(\.tasks)
+        let archived = clientGroups(for: archivedTasks).flatMap(\.tasks)
+        return active + archived
+    }
+
+    private func handleControlClickSelection(_ task: WorkTask) {
+        if !isSelectingTasks {
+            isSelectingTasks = true
+            selectedTaskIDs.removeAll()
+            if let selectedTaskID,
+               tasks.contains(where: { $0.persistentModelID == selectedTaskID }) {
+                selectedTaskIDs.insert(selectedTaskID)
+                selectionAnchorTaskID = selectedTaskID
+            }
+        }
+        toggleTaskSelection(task)
+        selectionAnchorTaskID = selectedTaskIDs.isEmpty ? nil : task.persistentModelID
+    }
+
+    private func toggleTaskSelection(_ task: WorkTask) {
+        let id = task.persistentModelID
+        if selectedTaskIDs.contains(id) {
+            selectedTaskIDs.remove(id)
+            if selectedTaskIDs.isEmpty {
+                isSelectingTasks = false
+                selectionAnchorTaskID = nil
+            }
+        } else {
+            selectedTaskIDs.insert(id)
+        }
+    }
+
+    private func setSelectedTasksPaid(_ isPaid: Bool) {
+        guard !selectedTasks.isEmpty else { return }
+
+        if isPaid && selectedTasks.contains(where: { isTaskRunning($0) }) {
+            bulkActionWarning = "Нельзя архивировать выбранные проекты, пока на одном из них идёт рабочая сессия или стоит пауза. Сначала заверши её."
+            showingActiveSessionWarning = true
+            return
+        }
+
+        for task in selectedTasks {
+            task.isPaid = isPaid
+            task.paidAt = isPaid ? Date() : nil
+            task.updatedAt = Date()
+        }
+
+        try? modelContext.save()
+        finishTaskSelection()
+    }
+
+    private func deleteSelectedTasks() {
+        guard !selectedTasks.isEmpty else { return }
+
+        if selectedTasks.contains(where: { isTaskRunning($0) }) {
+            bulkActionWarning = "Среди выбранных проектов есть проект с активной или приостановленной сессией. Удали или сохрани эту сессию отдельно, прежде чем удалять проект."
+            showingActiveSessionWarning = true
+            return
+        }
+
+        let tasksToDelete = selectedTasks
+        for task in tasksToDelete {
+            deleteTask(task)
+        }
+        finishTaskSelection()
+    }
+
+    private func isTaskRunning(_ task: WorkTask) -> Bool {
+        timerService.activeTaskID == String(describing: task.persistentModelID)
+    }
+
+    private func finishTaskSelection() {
+        selectedTaskIDs.removeAll()
+        selectionAnchorTaskID = nil
+        isSelectingTasks = false
+    }
+
+    private func safeReportName(for task: WorkTask) -> String {
+        let rawName = [task.client?.name, task.name]
+            .compactMap { $0 }
+            .filter { !$0.isEmpty }
+            .joined(separator: " - ")
+        let cleaned = rawName
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: ":", with: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.isEmpty ? "project" : cleaned
+    }
+
+    private func exportSelectedTasksSeparately() {
+        guard !selectedTasks.isEmpty else { return }
+
+        let panel = NSOpenPanel()
+        panel.title = "Выберите папку для отчётов"
+        panel.prompt = "Сохранить отчёты"
+        panel.message = "Для каждого выбранного проекта будет создан отдельный PDF-файл."
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+
+        guard panel.runModal() == .OK, let folderURL = panel.url else { return }
+        let hasAccess = folderURL.startAccessingSecurityScopedResource()
+        defer {
+            if hasAccess { folderURL.stopAccessingSecurityScopedResource() }
+        }
+
+        do {
+            var usedFileNames = Set<String>()
+
+            for task in selectedTasks {
+                let taskEntries = entriesForTask(task)
+                let data = DashboardReportRenderer.makeUnifiedReportPDF(
+                    reports: [(task: task, entries: taskEntries)],
+                    clients: clients,
+                    periodTitle: DashboardReportRenderer.workPeriodTextForExport(taskEntries),
+                    clientTitle: task.client?.name ?? "Без клиента",
+                    paymentTitle: "Все записи"
+                )
+                guard !data.isEmpty else {
+                    throw NSError(
+                        domain: "SecuTrackerExport",
+                        code: 1,
+                        userInfo: [
+                            NSLocalizedDescriptionKey:
+                                "Не удалось создать отчёт для проекта «\(task.name)»."
+                        ]
+                    )
+                }
+
+                let baseName = "\(safeReportName(for: task))-report"
+                var fileName = "\(baseName).pdf"
+                var suffix = 2
+
+                while usedFileNames.contains(fileName.lowercased())
+                    || FileManager.default.fileExists(
+                        atPath: folderURL.appendingPathComponent(fileName).path
+                    ) {
+                    fileName = "\(baseName)-\(suffix).pdf"
+                    suffix += 1
+                }
+
+                usedFileNames.insert(fileName.lowercased())
+                try data.write(
+                    to: folderURL.appendingPathComponent(fileName),
+                    options: .atomic
+                )
+            }
+
+            syncMessage = "Создано отдельных отчётов: \(selectedTasks.count)."
+        } catch {
+            bulkActionWarning = "Не удалось сохранить отчёты: \(error.localizedDescription)"
+            showingActiveSessionWarning = true
+        }
+    }
+
+    private func exportCombinedSelectedTasks() {
+        guard !selectedTasks.isEmpty else { return }
+
+        let projectReports: [(task: WorkTask, entries: [TimeEntry])] = selectedTasks.map { task in
+            (task: task, entries: entriesForTask(task))
+        }
+        let allEntries = projectReports.flatMap(\.entries)
+        let data = DashboardReportRenderer.makeUnifiedReportPDF(
+            reports: projectReports,
+            clients: clients,
+            periodTitle: DashboardReportRenderer.workPeriodTextForExport(allEntries),
+            clientTitle: "Все клиенты",
+            paymentTitle: "Все записи"
+        )
+
+        guard !data.isEmpty,
+              let pdf = PDFDocument(data: data),
+              pdf.pageCount > 0 else {
+            bulkActionWarning = "Не удалось сформировать общий PDF-отчёт."
+            showingActiveSessionWarning = true
+            return
+        }
+
+        reportDocument = DashboardReportFileDocument(data: data)
+        reportFilenameOverride = "secu-tracker-selected-projects-report.pdf"
+        showingReportExporter = true
+    }
+
+    @ViewBuilder
+    private func clientGroupRows(_ source: [WorkTask], isArchived: Bool) -> some View {
+        let groups = clientGroups(for: source)
+        ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
+            VStack(alignment: .leading, spacing: 0) {
+                if index > 0 {
+                    Rectangle()
+                        .fill(Color.secondary.opacity(0.17))
+                        .frame(height: 1)
+                        .padding(.leading, 28)
+                        .padding(.vertical, 9)
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(group.tasks) { task in
+                        sidebarTaskRow(task, isArchived: isArchived)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+        }
+    }
+
     // MARK: - Sidebar Task Row
 
     private func sidebarTaskRow(
         _ task: WorkTask,
         isArchived: Bool
     ) -> some View {
-
         Button {
-
-            selectedTaskID = task.persistentModelID
-
+            handleTaskRowTap(task)
         } label: {
-
             taskRow(task)
-                .frame(
-                    maxWidth: .infinity,
-                    alignment: .leading
-                )
-                .padding(.horizontal, 6)
+                // DisclosureGroup indents its contents; compensate so the project
+                // marker starts on the same visual line as the disclosure chevron.
+                .padding(.leading, -14)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
                 .background {
-
                     RoundedRectangle(cornerRadius: 6)
                         .fill(
-                            selectedTaskID == task.persistentModelID
+                            !isSelectingTasks && selectedTaskID == task.persistentModelID
                             ? Color.accentColor.opacity(0.16)
                             : Color.clear
                         )
+                        .padding(.leading, -8)
+                }
+                .overlay {
+                    ControlClickSelectionMonitor {
+                        handleControlClickSelection(task)
+                    }
+                    .allowsHitTesting(false)
                 }
         }
         .buttonStyle(.plain)
         .contentShape(Rectangle())
+        .overlay(alignment: .trailing) {
+            if isSelectingTasks {
+                Button {
+                    toggleTaskSelection(task)
+                    selectionAnchorTaskID = task.persistentModelID
+                } label: {
+                    Image(systemName: selectedTaskIDs.contains(task.persistentModelID)
+                          ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 14, weight: .regular))
+                        .foregroundStyle(selectedTaskIDs.contains(task.persistentModelID)
+                                         ? Color.accentColor : Color.secondary)
+                        .frame(width: 22, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(selectedTaskIDs.contains(task.persistentModelID) ? "Снять выделение" : "Выбрать проект")
+                .padding(.trailing, 7)
+                .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
+        }
         .simultaneousGesture(
             TapGesture(count: 2)
                 .onEnded {
-
+                    guard !isSelectingTasks,
+                          !NSEvent.modifierFlags.contains(.shift),
+                          !NSEvent.modifierFlags.contains(.command),
+                          !NSEvent.modifierFlags.contains(.control) else { return }
                     selectedTaskID = task.persistentModelID
                     editingTask = task
-
                 }
         )
         .contextMenu {
-
             Button {
-
                 selectedTaskID = task.persistentModelID
                 editingTask = task
-
             } label: {
-
-                Label(
-                    "Изменить",
-                    systemImage: "pencil"
-                )
-
+                Label("Изменить", systemImage: "pencil")
             }
-
+            Button {
+                historyRequest = HistoryPresentation(project: task)
+            } label: {
+                Label("История проекта", systemImage: "clock.arrow.circlepath")
+            }
             if isArchived {
-
                 Button {
-
                     restoreTask(task)
-
                 } label: {
-
-                    Label(
-                        "Вернуть из архива",
-                        systemImage: "arrow.uturn.backward"
-                    )
-
+                    Label("Вернуть из архива", systemImage: "arrow.uturn.backward")
                 }
-
             } else {
-
                 Button {
-
                     requestPayment(task)
-
                 } label: {
-
-                    Label(
-                        "Отметить оплаченным",
-                        systemImage: "checkmark.circle"
-                    )
-
+                    Label("Отметить оплаченным", systemImage: "checkmark.circle")
                 }
             }
-
             Button(role: .destructive) {
-
                 taskToDelete = task
                 showingDeleteConfirmation = true
-
             } label: {
-
-                Label(
-                    "Удалить",
-                    systemImage: "trash"
-                )
-
+                Label("Удалить", systemImage: "trash")
             }
         }
+        .animation(.snappy(duration: 0.22), value: isSelectingTasks)
     }
 
-    // MARK: - Sync Folder
-
-    private var syncFolderControl: some View {
-
-        VStack(alignment: .leading, spacing: 9) {
-
-            HStack(spacing: 7) {
-
-                Image(systemName: "icloud")
-                    .foregroundStyle(
-                        syncFolderManager.folderURL == nil
-                        ? Color.secondary
-                        : Color.green
-                    )
-
-                Text("Синхронизация")
-                    .font(.caption.weight(.semibold))
-
-                Spacer()
-            }
-
-            Text(
-                syncMessage.isEmpty
-                ? syncFolderManager.status
-                : syncMessage
-            )
-            .font(.caption2)
-            .foregroundStyle(Color.secondary)
-            .lineLimit(3)
-
-            Button {
-
-                syncMessage = ""
-                syncFolderManager.chooseFolder()
-
-            } label: {
-
-                Label(
-                    syncFolderManager.folderURL == nil
-                    ? "Подключить папку"
-                    : "Изменить папку",
-                    systemImage: "folder"
-                )
-                .font(.caption)
-                .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-
-            Button {
-
-                synchronizeData()
-
-            } label: {
-
-                if isSyncing {
-
-                    Label(
-                        "Синхронизация…",
-                        systemImage: "arrow.triangle.2.circlepath"
-                    )
-                    .font(.caption)
-                    .frame(maxWidth: .infinity)
-
-                } else {
-
-                    Label(
-                        "Синхронизировать",
-                        systemImage: "arrow.triangle.2.circlepath"
-                    )
-                    .font(.caption)
-                    .frame(maxWidth: .infinity)
-
-                }
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.small)
-            .disabled(
-                syncFolderManager.folderURL == nil || isSyncing
-            )
-        }
-        .padding(10)
-        .background(
-            Color.secondary.opacity(0.06),
-            in: RoundedRectangle(cornerRadius: 10)
-        )
-    }
+    // MARK: - Synchronization
 
     private func synchronizeData() {
 
@@ -541,23 +863,38 @@ struct ContentView: View {
         isSyncing = false
     }
 
+    private func restoreSyncBackup(_ backupID: String) {
+        guard let folderURL = syncFolderManager.folderURL, !isSyncing else { return }
+        isSyncing = true
+        syncMessage = "Восстанавливаем выбранную резервную копию…"
+        do {
+            let result = try SyncService().restoreFromBackup(
+                backupID,
+                context: modelContext,
+                folderURL: folderURL
+            )
+            syncMessage = "Восстановлено: \(result.clientsCount) клиентов, \(result.tasksCount) проектов, \(result.entriesCount) записей. Текущее состояние сохранено отдельной копией."
+        } catch {
+            syncMessage = "Ошибка восстановления: \(error.localizedDescription)"
+        }
+        isSyncing = false
+    }
+
+
     private func taskRow(
         _ task: WorkTask
     ) -> some View {
 
         HStack(spacing: 8) {
 
-            Circle()
+            Capsule()
                 .fill(
                     task.client.map {
                         ClientColorStore.shared.color(for: $0)
                     }
                     ?? Color.secondary.opacity(0.35)
                 )
-                .frame(
-                    width: 8,
-                    height: 8
-                )
+                .frame(width: 3, height: 30)
 
             Image(
                 systemName:
@@ -614,6 +951,7 @@ struct ContentView: View {
                     )
             }
         }
+        .padding(.trailing, isSelectingTasks ? 42 : 8)
         .padding(.vertical, 2)
     }
 
@@ -649,6 +987,7 @@ struct ContentView: View {
         if timerService.startDate != nil &&
             timerService.activeTaskID == taskID {
 
+            bulkActionWarning = "На этом проекте ещё идёт рабочая сессия или стоит пауза. Сначала заверши её, чтобы сохранить время."
             showingActiveSessionWarning = true
             return
         }
@@ -666,6 +1005,7 @@ struct ContentView: View {
         if timerService.startDate != nil &&
             timerService.activeTaskID == taskID {
 
+            bulkActionWarning = "На этом проекте ещё идёт рабочая сессия или стоит пауза. Сначала заверши её, чтобы сохранить время."
             showingActiveSessionWarning = true
             return
         }
@@ -706,10 +1046,16 @@ struct ContentView: View {
                 }
 
                 selectedProjectCard
+                    .id(selectedTaskID)
+                    .transition(.asymmetric(
+                        insertion: .move(edge: .trailing).combined(with: .opacity),
+                        removal: .move(edge: .leading).combined(with: .opacity)
+                    ))
                 todaySummary
                 recentEntries
             }
             .padding(28)
+            .animation(.snappy(duration: 0.28), value: selectedTaskID)
             .frame(maxWidth: 900)
             .frame(maxWidth: .infinity)
         }
@@ -804,10 +1150,7 @@ struct ContentView: View {
                     if let task = displayedTask {
 
                         Text(
-                            currentCost(for: task)
-                                .formatted(
-                                    .currency(code: "RUB")
-                                )
+                            MoneyFormatting.format(currentCost(for: task), suffix: task.client?.currencySuffix ?? "₽")
                         )
                         .font(.subheadline)
                         .foregroundStyle(
@@ -974,7 +1317,7 @@ struct ContentView: View {
                             }
 
                             Text(
-                                "\(task.hourlyRate.formatted(.currency(code: "RUB")))/ч"
+                                "\(MoneyFormatting.format(task.hourlyRate, suffix: task.client?.currencySuffix ?? "₽"))/ч"
                             )
                         }
                         .font(.subheadline.weight(.medium))
@@ -1042,20 +1385,12 @@ struct ContentView: View {
                         }
 
                         Button {
-
                             exportSelectedTaskReport()
-
                         } label: {
-
-                            Label(
-                                "Экспорт отчёта",
-                                systemImage: "arrow.down.doc"
-                            )
+                            Label("Экспорт отчёта", systemImage: "arrow.down.doc")
                         }
                         .buttonStyle(.bordered)
-                        .help(
-                            "Экспортировать PDF-отчёт по выбранной задаче"
-                        )
+                        .help("Экспортировать PDF-отчёт по выбранной задаче")
                     }
                 }
             }
@@ -1086,11 +1421,7 @@ struct ContentView: View {
                     spacing: 3
                 ) {
 
-                    Text(
-                        selectedTask == nil
-                        ? "Общая сводка"
-                        : "За всё время • \(selectedTask!.name)"
-                    )
+                    Text(selectedTask == nil ? "Общая сводка" : "За всё время")
                     .font(
                         .title3.weight(.semibold)
                     )
@@ -1117,10 +1448,8 @@ struct ContentView: View {
 
                 DashboardStat(
                     title: "Заработано",
-                    value: totalCost.formatted(
-                        .currency(code: "RUB")
-                    ),
-                    icon: "rublesign.circle"
+                    value: selectedTask == nil ? MoneyFormatting.groupedTotal(entries: dashboardEntries, clients: clients) : MoneyFormatting.format(totalCost, suffix: selectedTask?.client?.currencySuffix ?? "₽"),
+                    icon: "banknote"
                 )
 
                 DashboardStat(
@@ -1146,33 +1475,19 @@ struct ContentView: View {
                     spacing: 3
                 ) {
 
-                    Text(
-                        selectedTask == nil
-                        ? "Последние записи"
-                        : "Последние записи • \(selectedTask!.name)"
-                    )
-                    .font(
-                        .title3.weight(.semibold)
-                    )
-
-                    if selectedTask != nil {
-
-                        Text(
-                            "Показываются только записи выбранной задачи"
-                        )
-                        .font(.caption)
-                        .foregroundStyle(
-                            Color.secondary
-                        )
-                    }
+                    Text(selectedTask == nil ? "Последние записи" : "Последние записи проекта")
+                        .font(.title3.weight(.semibold))
                 }
 
                 Spacer()
 
-                Button("Все") {
-
-                    showingHistory = true
-
+                if let task = selectedTask {
+                    Button {
+                        historyRequest = HistoryPresentation(project: task)
+                    } label: {
+                        Label("Показать всю историю проекта", systemImage: "clock.arrow.circlepath")
+                    }
+                    .buttonStyle(.bordered)
                 }
             }
 
@@ -1196,6 +1511,10 @@ struct ContentView: View {
                     ForEach(recentEntriesList) { entry in
 
                         recentEntryRow(entry)
+                            .contentShape(Rectangle())
+                            .onTapGesture(count: 2) {
+                                editingDashboardEntry = entry
+                            }
 
                         if entry.id != recentEntriesList.last?.id {
 
@@ -1273,7 +1592,7 @@ struct ContentView: View {
                         )
                     )
 
-                Text(entry.formattedCost)
+                Text(MoneyFormatting.format(entry.cost, suffix: entry.task?.client?.currencySuffix ?? clients.first(where: { $0.name == entry.clientName })?.currencySuffix ?? "₽"))
                     .font(.caption)
                     .foregroundStyle(
                         Color.secondary
@@ -1368,9 +1687,7 @@ struct ContentView: View {
 
     private var recentEntriesList: [TimeEntry] {
 
-        Array(
-            dashboardEntries.prefix(5)
-        )
+        Array(dashboardEntries.prefix(selectedTask == nil ? 5 : 3))
     }
 
     private var totalDuration: TimeInterval {
@@ -1629,6 +1946,12 @@ struct ContentView: View {
         if let id = task.id {
             SyncService.recordTaskDeletion(id)
         }
+        for entry in task.entries {
+            if entry.id == nil { entry.id = UUID() }
+            if let entryID = entry.id {
+                SyncService.recordEntryDeletion(entryID)
+            }
+        }
 
         if timerService.activeTaskID == taskID {
 
@@ -1657,6 +1980,10 @@ struct ContentView: View {
     // MARK: - Report
 
     private var reportFilename: String {
+
+        if let reportFilenameOverride {
+            return reportFilenameOverride
+        }
 
         guard let task = selectedTask else {
 
@@ -1689,16 +2016,19 @@ struct ContentView: View {
         let taskEntries =
             entriesForTask(task)
 
-        let data =
-            DashboardReportRenderer.makePDF(
-                task: task,
-                entries: taskEntries
-            )
+        let data = DashboardReportRenderer.makeUnifiedReportPDF(
+            reports: [(task: task, entries: taskEntries)],
+            clients: clients,
+            periodTitle: DashboardReportRenderer.workPeriodTextForExport(taskEntries),
+            clientTitle: task.client?.name ?? "Без клиента",
+            paymentTitle: "Все записи"
+        )
 
         reportDocument =
             DashboardReportFileDocument(
                 data: data
             )
+        reportFilenameOverride = "\(safeReportName(for: task))-report.pdf"
 
         showingReportExporter = true
     }
@@ -1825,7 +2155,8 @@ struct NewTaskView: View {
             editorHeader(
                 title: "Новая задача",
                 subtitle:
-                    "Создайте рабочую задачу и укажите её ставку."
+                    "Создайте рабочую задачу и укажите её ставку.",
+                onClose: { dismiss() }
             )
 
             Divider()
@@ -2014,7 +2345,7 @@ struct NewTaskView: View {
 
                 editorField(
                     title: "Ставка",
-                    icon: "rublesign.circle"
+                    icon: "banknote"
                 ) {
 
                     HStack {
@@ -2025,7 +2356,7 @@ struct NewTaskView: View {
                         )
                         .textFieldStyle(.roundedBorder)
 
-                        Text("₽ / час")
+                        Text("\(selectedClient?.currencySuffix ?? "₽") / час")
                             .foregroundStyle(
                                 Color.secondary
                             )
@@ -2062,14 +2393,10 @@ struct NewTaskView: View {
             width: 520,
             height: 390
         )
-        .onAppear {
+                .onAppear {
 
             if rateText.isEmpty {
-
-                rateText =
-                    AppSettings.shared
-                        .defaultHourlyRate
-                        .formatted(.number)
+                rateText = String(format: "%.2f", selectedClient?.hourlyRate ?? 0)
             }
         }
         .onChange(
@@ -2104,13 +2431,7 @@ struct NewTaskView: View {
                 )
 
         } else {
-
-            rateText =
-                String(
-                    format: "%.2f",
-                    AppSettings.shared
-                        .defaultHourlyRate
-                )
+            rateText = "0"
         }
     }
 
@@ -2119,9 +2440,7 @@ struct NewTaskView: View {
         let normalized =
             normalizeRateText(rateText)
 
-        let rate =
-            Double(normalized)
-            ?? AppSettings.shared.defaultHourlyRate
+        let rate = Double(normalized) ?? selectedClient?.hourlyRate ?? 0
 
         let task = WorkTask(
             name:
@@ -2133,6 +2452,7 @@ struct NewTaskView: View {
             hourlyRate: max(0, rate)
         )
 
+        task.isRateOverridden = selectedClient.map { abs(rate - $0.hourlyRate) > 0.0001 } ?? true
         modelContext.insert(task)
 
         try? modelContext.save()
@@ -2178,6 +2498,9 @@ struct EditTaskView: View {
     @Environment(\.modelContext)
     private var modelContext
 
+    @Query(sort: \TimeEntry.startDate)
+    private var allEntries: [TimeEntry]
+
     @Query(sort: \Client.name)
     private var clients: [Client]
 
@@ -2186,6 +2509,7 @@ struct EditTaskView: View {
     @State private var name: String
     @State private var selectedClient: Client?
     @State private var rateText: String
+    @State private var showingNewClient = false
 
     init(task: WorkTask) {
 
@@ -2218,7 +2542,8 @@ struct EditTaskView: View {
             editorHeader(
                 title: "Изменить задачу",
                 subtitle:
-                    "Измените название, клиента или ставку."
+                    "Измените название, клиента или ставку.",
+                onClose: { dismiss() }
             )
 
             Divider()
@@ -2245,34 +2570,55 @@ struct EditTaskView: View {
                     icon: "person"
                 ) {
 
-                    Picker(
-                        "",
-                        selection: $selectedClient
-                    ) {
-
-                        Text("Без клиента")
-                            .tag(nil as Client?)
-
-                        ForEach(clients) { client in
-
-                            Text(client.name)
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                                .tag(Optional(client))
+                    HStack(spacing: 8) {
+                        Menu {
+                            Button("Без клиента") { selectedClient = nil }
+                            if !clients.isEmpty { Divider() }
+                            ForEach(clients) { client in
+                                Button {
+                                    selectedClient = client
+                                } label: {
+                                    if selectedClient?.persistentModelID == client.persistentModelID {
+                                        Label(client.name, systemImage: "checkmark")
+                                    } else {
+                                        Text(client.name)
+                                    }
+                                }
+                            }
+                        } label: {
+                            HStack {
+                                Text(selectedClient?.name ?? "Без клиента")
+                                    .lineLimit(1)
+                                Spacer()
+                                Image(systemName: "chevron.up.chevron.down")
+                                    .font(.system(size: 10, weight: .medium))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .padding(.horizontal, 9)
+                            .frame(height: 28)
+                            .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
+                            .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.secondary.opacity(0.22), lineWidth: 1))
                         }
+                        .menuStyle(.borderlessButton)
+                        .frame(maxWidth: .infinity)
+
+                        Button {
+                            showingNewClient = true
+                        } label: {
+                            Image(systemName: "plus")
+                                .font(.system(size: 11, weight: .semibold))
+                                .frame(width: 28, height: 28)
+                                .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
+                                .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.secondary.opacity(0.22), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .help("Добавить нового клиента")
                     }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                    .frame(
-                        height: 28,
-                        alignment: .leading
-                    )
-                    .frame(maxWidth: .infinity)
                 }
 
                 editorField(
                     title: "Ставка",
-                    icon: "rublesign.circle"
+                    icon: "banknote"
                 ) {
 
                     HStack {
@@ -2283,7 +2629,7 @@ struct EditTaskView: View {
                         )
                         .textFieldStyle(.roundedBorder)
 
-                        Text("₽ / час")
+                        Text("\(selectedClient?.currencySuffix ?? "₽") / час")
                             .foregroundStyle(
                                 Color.secondary
                             )
@@ -2320,6 +2666,11 @@ struct EditTaskView: View {
             width: 520,
             height: 390
         )
+                .sheet(isPresented: $showingNewClient) {
+            ClientEditorView(title: "Новый клиент") { client in
+                selectedClient = client
+            }
+        }
         .onChange(
             of: selectedClient?.persistentModelID
         ) {
@@ -2340,13 +2691,7 @@ struct EditTaskView: View {
                 )
 
         } else {
-
-            rateText =
-                String(
-                    format: "%.2f",
-                    AppSettings.shared
-                        .defaultHourlyRate
-                )
+            rateText = "0"
         }
     }
 
@@ -2355,21 +2700,32 @@ struct EditTaskView: View {
         let normalized =
             normalizeRateText(rateText)
 
-        task.name =
-            name.trimmingCharacters(
-                in:
-                    .whitespacesAndNewlines
-            )
+        let previousRate = task.hourlyRate
+        let previousTaskName = task.name
+        let previousClientName = task.client?.name ?? ""
+        let newRate = max(0, Double(normalized) ?? 0)
+        let rateChanged = abs(previousRate - newRate) > 0.0001
 
+        task.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         task.client = selectedClient
-
-        task.hourlyRate =
-            max(
-                0,
-                Double(normalized) ?? 0
-            )
-
+        task.hourlyRate = newRate
+        task.isRateOverridden = selectedClient.map { abs(newRate - $0.hourlyRate) > 0.0001 } ?? true
         task.updatedAt = Date()
+
+        let now = Date()
+        for entry in allEntries {
+            let belongsToTask = entry.task?.persistentModelID == task.persistentModelID
+                || (entry.task == nil && entry.taskName == previousTaskName && entry.clientName == previousClientName)
+            guard belongsToTask else { continue }
+
+            entry.task = task
+            entry.taskName = task.name
+            entry.clientName = selectedClient?.name ?? ""
+            if rateChanged && !entry.isRateOverridden {
+                entry.hourlyRate = newRate
+            }
+            entry.updatedAt = now
+        }
 
         try? modelContext.save()
 
@@ -2408,7 +2764,8 @@ struct EditTaskView: View {
 
 private func editorHeader(
     title: String,
-    subtitle: String
+    subtitle: String,
+    onClose: @escaping () -> Void
 ) -> some View {
 
     HStack(spacing: 12) {
@@ -2452,6 +2809,16 @@ private func editorHeader(
         }
 
         Spacer()
+
+        Button(action: onClose) {
+            Image(systemName: "xmark")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Закрыть")
     }
     .padding(20)
 }
@@ -2626,34 +2993,62 @@ enum DashboardReportRenderer {
         context.strokePath()
     }
 
-    private static func drawDot(
+    // Draws a marker around the visual center of its row, not around an arbitrary text baseline.
+    private static func drawCenteredVerticalMarker(
         color: NSColor,
-        at point: CGPoint,
-        size: CGFloat,
+        x: CGFloat,
+        centerY: CGFloat,
+        width: CGFloat = 3,
+        height: CGFloat,
         in context: CGContext
     ) {
-
         let rect = CGRect(
-            x: point.x,
-            y: point.y,
-            width: size,
-            height: size
+            x: x,
+            y: centerY - height / 2,
+            width: width,
+            height: height
         )
-
         context.setFillColor(color.cgColor)
-        context.fillEllipse(in: rect)
+        context.fill(rect)
+    }
+
+    // Core Text coordinates are baselines. This helper centers the actual glyph line box
+    // inside the supplied row center, keeping numbers visually aligned with tall markers.
+    private static func drawVerticallyCenteredText(
+        _ text: String,
+        x: CGFloat,
+        centerY: CGFloat,
+        attributes: [NSAttributedString.Key: Any],
+        in context: CGContext
+    ) {
+        let attributed = NSAttributedString(string: text, attributes: attributes)
+        let line = CTLineCreateWithAttributedString(attributed)
+        var ascent: CGFloat = 0
+        var descent: CGFloat = 0
+        CTLineGetTypographicBounds(line, &ascent, &descent, nil)
+        let baseline = centerY - (ascent - descent) / 2
+        drawText(text, at: CGPoint(x: x, y: baseline), attributes: attributes, in: context)
+    }
+
+    private static func drawRightAlignedText(
+        _ text: String,
+        rightEdge: CGFloat,
+        y: CGFloat,
+        attributes: [NSAttributedString.Key: Any],
+        in context: CGContext
+    ) {
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attributes))
+        let width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+        drawText(text, at: CGPoint(x: rightEdge - width, y: y), attributes: attributes, in: context)
     }
 
     // MARK: - Formatting
 
     private static func currency(
-        _ value: Double
+        _ value: Double,
+        suffix: String = "₽"
     ) -> String {
-
-        value.formatted(
-            .currency(code: "RUB")
-                .locale(locale)
-        )
+        MoneyFormatting.format(value, suffix: suffix)
     }
 
     private static func makeDateFormatter() -> DateFormatter {
@@ -2666,6 +3061,21 @@ enum DashboardReportRenderer {
         return formatter
     }
 
+    static func workPeriodTextForExport(_ entries: [TimeEntry]) -> String {
+        workPeriodText(for: entries)
+    }
+
+    private static func workPeriodText(for entries: [TimeEntry], fallback: String? = nil) -> String {
+        guard let first = entries.map(\.startDate).min(),
+              let last = entries.map(\.startDate).max() else {
+            return fallback ?? "Нет записей"
+        }
+        let formatter = makeDateFormatter()
+        let start = formatter.string(from: first)
+        let end = formatter.string(from: last)
+        return start == end ? start : "\(start) — \(end)"
+    }
+
     private static func makeTimeFormatter() -> DateFormatter {
 
         let formatter = DateFormatter()
@@ -2676,16 +3086,6 @@ enum DashboardReportRenderer {
         return formatter
     }
 
-    private static func formattedGeneratedDate() -> String {
-
-        let formatter = DateFormatter()
-        formatter.locale = locale
-        formatter.timeZone = .current
-        formatter.dateFormat = "d MMMM yyyy, HH:mm"
-
-        return formatter.string(from: Date())
-    }
-
     // MARK: - Entry Layout
 
     private struct EntryLayout {
@@ -2693,6 +3093,27 @@ enum DashboardReportRenderer {
         let index: Int
         let commentLines: [CTLine]
         let height: CGFloat
+    }
+
+
+    private enum HistoryReportBlock {
+        case clientGap
+        case client(name: String, color: NSColor)
+        case project(name: String, rate: String)
+        case entry(EntryLayout, color: NSColor)
+        case clientTotal(name: String, duration: String, amount: String)
+
+        var height: CGFloat {
+            switch self {
+            case .clientGap: return 15
+            // The renderer consumes 5 pt before the label and 19 pt after it.
+            // Keep pagination height identical to the actual drawing pass.
+            case .client: return 24
+            case .project: return 27
+            case .entry(let layout, _): return layout.height
+            case .clientTotal: return 36
+            }
+        }
     }
 
     private static func makeCommentLines(
@@ -2763,7 +3184,7 @@ enum DashboardReportRenderer {
 
         let commentHeight: CGFloat = commentLines.isEmpty
             ? 0
-            : CGFloat(commentLines.count) * 11 + 3
+            : 6 + CGFloat(commentLines.count) * 11 + 3
 
         return EntryLayout(
             entry: entry,
@@ -2774,17 +3195,6 @@ enum DashboardReportRenderer {
     }
 
     // MARK: - Attributes
-
-    private static var titleAttributes: [NSAttributedString.Key: Any] {
-
-        [
-            .font: NSFont.systemFont(
-                ofSize: 25,
-                weight: .bold
-            ),
-            .foregroundColor: NSColor.white
-        ]
-    }
 
     private static var subtitleAttributes: [NSAttributedString.Key: Any] {
 
@@ -2859,372 +3269,620 @@ enum DashboardReportRenderer {
             ?? NSColor.systemBlue
     }
 
-    // MARK: - PDF
+    // MARK: - Combined Projects Summary
 
-    static func makePDF(
-        task: WorkTask,
-        entries: [TimeEntry]
+    static func makeCombinedSummaryPDF(
+        reports: [(task: WorkTask, entries: [TimeEntry])]
     ) -> Data {
-
         let data = NSMutableData()
-
         guard
             let consumer = CGDataConsumer(data: data),
-            let context = CGContext(
-                consumer: consumer,
-                mediaBox: nil,
-                nil
+            let context = CGContext(consumer: consumer, mediaBox: nil, nil)
+        else { return Data() }
+
+        struct SummaryRow {
+            let clientName: String
+            let projectName: String
+            let duration: Double
+            let amount: Double
+            let currency: String
+            let color: NSColor
+        }
+
+        let rows: [SummaryRow] = reports.map { report in
+            let duration = report.entries.reduce(0.0) { $0 + $1.duration }
+            let amount = report.entries.reduce(0.0) { $0 + $1.cost }
+            return SummaryRow(
+                clientName: report.task.client?.name ?? "Без клиента",
+                projectName: report.task.name,
+                duration: duration,
+                amount: amount,
+                currency: report.task.client?.currencySuffix ?? "₽",
+                color: clientColor(for: report.task)
             )
-        else {
-            return Data()
+        }.sorted {
+            let clientOrder = $0.clientName.localizedCaseInsensitiveCompare($1.clientName)
+            if clientOrder != .orderedSame { return clientOrder == .orderedAscending }
+            return $0.projectName.localizedCaseInsensitiveCompare($1.projectName) == .orderedAscending
         }
 
-        let sortedEntries = entries.sorted {
-            $0.startDate > $1.startDate
+        let totalDuration = rows.reduce(0.0) { $0 + $1.duration }
+        let allEntries = reports.flatMap(\.entries)
+        let periodText = workPeriodText(for: allEntries)
+        let totalEntries = allEntries.count
+        var totalsByCurrency: [String: Double] = [:]
+        for row in rows { totalsByCurrency[row.currency, default: 0] += row.amount }
+
+        func durationString(_ seconds: Double) -> String {
+            let totalMinutes = Int(seconds) / 60
+            let hours = totalMinutes / 60
+            let minutes = totalMinutes % 60
+            return "\(hours) ч \(minutes) мин"
         }
 
-        let totalDuration = sortedEntries.reduce(0.0) {
-            $0 + $1.duration
+        // Paginate using the capacity that also leaves room for the final
+        // total block. This avoids the old one-row-first-page split.
+        let totalsHeight = CGFloat(75 + max(0, totalsByCurrency.count - 1) * 27)
+        let firstRowsStart = pageHeight - 235 - 34
+        let continuationRowsStart = pageHeight - 105 - 34
+        let firstCapacity = max(1, Int((firstRowsStart - 78 - totalsHeight) / 31))
+        let continuationCapacity = max(1, Int((continuationRowsStart - 78 - totalsHeight) / 31))
+
+        var pageRows: [[SummaryRow]] = []
+        var remaining = rows
+        var pageIndex = 0
+        while !remaining.isEmpty {
+            let capacity = pageIndex == 0 ? firstCapacity : continuationCapacity
+            let count = min(remaining.count, capacity)
+            pageRows.append(Array(remaining.prefix(count)))
+            remaining = Array(remaining.dropFirst(count))
+            pageIndex += 1
         }
 
-        let totalCost = sortedEntries.reduce(0.0) {
-            $0 + $1.cost
-        }
-
-        let hours = Int(totalDuration) / 3600
-        let minutes = (Int(totalDuration) % 3600) / 60
-
-        let durationText = "\(hours) ч \(minutes) мин"
-
-        let firstRowsY = pageHeight - 345
-        let nextRowsY = pageHeight - 130
-
-        let firstAvailableHeight =
-            firstRowsY - bottomMargin
-
-        let nextAvailableHeight =
-            nextRowsY - bottomMargin
-
-        // Prepare entries
-
-        let layouts = sortedEntries.enumerated().map {
-            index, entry in
-
-            makeEntryLayout(
-                entry: entry,
-                index: index
-            )
-        }
-
-        // Distribute entries across pages
-
-        var pages: [[EntryLayout]] = []
-        var currentPage: [EntryLayout] = []
-
-        var currentAvailableHeight = firstAvailableHeight
-
-        for layout in layouts {
-
-            if layout.height > currentAvailableHeight,
-               !currentPage.isEmpty {
-
-                pages.append(currentPage)
-                currentPage = []
-
-                currentAvailableHeight = nextAvailableHeight
-            }
-
-            currentPage.append(layout)
-            currentAvailableHeight -= layout.height
-        }
-
-        if !currentPage.isEmpty {
-            pages.append(currentPage)
-        }
-
-        if pages.isEmpty {
-            pages.append([])
-        }
-
-        let pageCount = pages.count
-
-        var mediaBox = CGRect(
-            x: 0,
-            y: 0,
-            width: pageWidth,
-            height: pageHeight
-        )
-
-        let accentColor = clientColor(for: task)
+        if pageRows.isEmpty { pageRows = [[]] }
+        let pageCount = pageRows.count
+        var mediaBox = CGRect(x: 0, y: 0, width: pageWidth, height: pageHeight)
 
         for pageIndex in 0..<pageCount {
-
             context.beginPage(mediaBox: &mediaBox)
-
             context.setFillColor(NSColor.white.cgColor)
+            context.fill(CGRect(x: 0, y: 0, width: pageWidth, height: pageHeight))
 
-            context.fill(
-                CGRect(
-                    x: 0,
-                    y: 0,
-                    width: pageWidth,
-                    height: pageHeight
+            let isFirst = pageIndex == 0
+            let topBandHeight: CGFloat = isFirst ? 125 : 78
+            context.setFillColor(NSColor(calibratedRed: 0.105, green: 0.12, blue: 0.15, alpha: 1).cgColor)
+            context.fill(CGRect(x: 0, y: pageHeight - topBandHeight, width: pageWidth, height: topBandHeight))
+            context.setFillColor(NSColor.systemRed.cgColor)
+            context.fill(CGRect(x: 0, y: pageHeight - topBandHeight, width: 6, height: topBandHeight))
+
+            if isFirst {
+                drawBrandWordmark(at: CGPoint(x: margin, y: pageHeight - 54), in: context)
+                drawText("Общая сводка по проектам", at: CGPoint(x: margin, y: pageHeight - 78), attributes: subtitleAttributes, in: context)
+                drawText("Период работ: \(periodText)", at: CGPoint(x: margin, y: pageHeight - 101), attributes: [
+                    .font: NSFont.systemFont(ofSize: 8),
+                    .foregroundColor: NSColor(calibratedWhite: 0.65, alpha: 1)
+                ], in: context)
+
+                let cardY = pageHeight - 200
+                let cardHeight: CGFloat = 58
+                let cardGap: CGFloat = 12
+                let cardWidth = (pageWidth - margin * 2 - cardGap * 2) / 3
+                drawSummaryCard(title: "ОБЩЕЕ ВРЕМЯ", value: durationString(totalDuration), x: margin, y: cardY, width: cardWidth, height: cardHeight, accentColor: .systemRed, in: context)
+                drawSummaryCard(title: "ПРОЕКТОВ", value: "\(reports.count)", x: margin + cardWidth + cardGap, y: cardY, width: cardWidth, height: cardHeight, accentColor: .systemRed, in: context)
+                drawSummaryCard(title: "ЗАПИСЕЙ", value: "\(totalEntries)", x: margin + (cardWidth + cardGap) * 2, y: cardY, width: cardWidth, height: cardHeight, accentColor: .systemRed, in: context)
+            } else {
+                drawText("ОБЩАЯ СВОДКА ПО ПРОЕКТАМ", at: CGPoint(x: margin, y: pageHeight - 48), attributes: [
+                    .font: NSFont.systemFont(ofSize: 10, weight: .bold),
+                    .foregroundColor: NSColor.white
+                ], in: context)
+                drawText("Продолжение", at: CGPoint(x: margin, y: pageHeight - 64), attributes: subtitleAttributes, in: context)
+            }
+
+            var y: CGFloat = isFirst ? pageHeight - 235 : pageHeight - 105
+            drawText("КЛИЕНТ / ПРОЕКТ", at: CGPoint(x: margin, y: y), attributes: sectionAttributes, in: context)
+            drawText("ВРЕМЯ", at: CGPoint(x: 390, y: y), attributes: sectionAttributes, in: context)
+            drawText("СТОИМОСТЬ", at: CGPoint(x: 465, y: y), attributes: sectionAttributes, in: context)
+            y -= 13
+            drawLine(from: CGPoint(x: margin, y: y), to: CGPoint(x: pageWidth - margin, y: y), color: NSColor(calibratedWhite: 0.82, alpha: 1), width: 0.8, in: context)
+            y -= 21
+
+            for row in pageRows[pageIndex] {
+                // Эталонная геометрия: маркер занимает всю высоту двухстрочной строки.
+                let rowCenterY = y - 0.5
+                drawCenteredVerticalMarker(
+                    color: row.color,
+                    x: margin,
+                    centerY: rowCenterY,
+                    width: 3,
+                    height: 23,
+                    in: context
                 )
-            )
+                drawText(String(row.clientName.prefix(35)), at: CGPoint(x: margin + 13, y: y), attributes: [
+                    .font: NSFont.systemFont(ofSize: 8, weight: .medium),
+                    .foregroundColor: NSColor(calibratedWhite: 0.42, alpha: 1)
+                ], in: context)
+                drawText(String(row.projectName.prefix(48)), at: CGPoint(x: margin + 13, y: y - 11), attributes: bodyAttributes, in: context)
+                drawVerticallyCenteredText(
+                    durationString(row.duration),
+                    x: 390,
+                    centerY: rowCenterY,
+                    attributes: bodyAttributes,
+                    in: context
+                )
+                drawVerticallyCenteredText(
+                    currency(row.amount, suffix: row.currency),
+                    x: 465,
+                    centerY: rowCenterY,
+                    attributes: bodyAttributes,
+                    in: context
+                )
+                y -= 31
+            }
+
+            if pageIndex == pageCount - 1 {
+                y -= 3
+                drawLine(from: CGPoint(x: margin, y: y), to: CGPoint(x: pageWidth - margin, y: y), color: NSColor.systemRed.withAlphaComponent(0.65), width: 1.2, in: context)
+                y -= 22
+
+                let totalLabelAttributes: [NSAttributedString.Key: Any] = [
+                    .font: NSFont.systemFont(ofSize: 7, weight: .medium),
+                    .foregroundColor: NSColor(calibratedWhite: 0.48, alpha: 1)
+                ]
+                let tableRightEdge = pageWidth - margin
+                drawRightAlignedText("ОБЩАЯ СТОИМОСТЬ", rightEdge: tableRightEdge, y: y, attributes: totalLabelAttributes, in: context)
+                let valueY = y - 29
+                let sortedCurrencies = totalsByCurrency.keys.sorted()
+                for (index, suffix) in sortedCurrencies.enumerated() {
+                    let amountY = valueY - CGFloat(index) * 27
+                    let amountAttributes: [NSAttributedString.Key: Any] = [
+                        .font: NSFont.systemFont(ofSize: sortedCurrencies.count > 1 ? 17 : 21, weight: .regular),
+                        .foregroundColor: NSColor(calibratedWhite: 0.12, alpha: 1)
+                    ]
+                    drawRightAlignedText(currency(totalsByCurrency[suffix] ?? 0, suffix: suffix), rightEdge: tableRightEdge, y: amountY, attributes: amountAttributes, in: context)
+                }
+            }
+
+            drawFooter(page: pageIndex + 1, totalPages: pageCount, in: context)
+            context.endPage()
+        }
+
+        context.closePDF()
+        return data as Data
+    }
+
+    // MARK: - Unified Multi-Project Export
+
+    static func makeUnifiedReportPDF(
+        reports: [(task: WorkTask, entries: [TimeEntry])],
+        clients: [Client],
+        periodTitle: String,
+        clientTitle: String,
+        paymentTitle: String
+    ) -> Data {
+        let normalizedReports = reports.filter { !$0.entries.isEmpty }
+        guard !normalizedReports.isEmpty else { return Data() }
+
+        let allEntries = normalizedReports.flatMap(\.entries)
+        let projectKeys = Set(normalizedReports.map { report in
+            report.task.id?.uuidString ?? "\(report.task.client?.name ?? "Без клиента")|\(report.task.name)"
+        })
+        let clientKeys = Set(allEntries.map { entry -> String in
+            if let id = entry.task?.client?.id { return id.uuidString }
+            if let client = clients.first(where: { $0.name == entry.clientName }), let id = client.id {
+                return id.uuidString
+            }
+            return entry.clientName
+        })
+        let needsSummary = projectKeys.count > 1 || clientKeys.count > 1
+
+        let detailData = makeHistoryPDF(
+            entries: allEntries,
+            clients: clients,
+            tasks: normalizedReports.map(\.task),
+            task: nil,
+            periodTitle: periodTitle,
+            clientTitle: clientTitle,
+            paymentTitle: paymentTitle
+        )
+        guard let detailPDF = PDFDocument(data: detailData) else { return Data() }
+        guard needsSummary else { return detailPDF.dataRepresentation() ?? Data() }
+
+        let summaryData = makeCombinedSummaryPDF(reports: normalizedReports)
+        guard let summaryPDF = PDFDocument(data: summaryData) else { return Data() }
+
+        let combined = PDFDocument()
+        for source in [summaryPDF, detailPDF] {
+            for index in 0..<source.pageCount {
+                guard let page = source.page(at: index),
+                      let copiedPage = page.copy() as? PDFPage else { continue }
+                combined.insert(copiedPage, at: combined.pageCount)
+            }
+        }
+        return combined.dataRepresentation() ?? Data()
+    }
+
+    // MARK: - Filtered History PDF
+
+    static func makeHistoryPDF(
+        entries: [TimeEntry],
+        clients: [Client],
+        tasks: [WorkTask] = [],
+        task: WorkTask?,
+        periodTitle: String,
+        clientTitle: String,
+        paymentTitle: String
+    ) -> Data {
+        let sortedEntries = entries.sorted { $0.startDate > $1.startDate }
+        let data = NSMutableData()
+        guard let consumer = CGDataConsumer(data: data) else { return Data() }
+        var mediaBox = CGRect(x: 0, y: 0, width: pageWidth, height: pageHeight)
+        guard let context = CGContext(consumer: consumer, mediaBox: &mediaBox, nil) else { return Data() }
+
+        func clientForEntry(_ entry: TimeEntry) -> Client? {
+            if let linked = entry.task?.client { return linked }
+            return clients.first { $0.name == entry.clientName }
+        }
+        func suffixForEntry(_ entry: TimeEntry) -> String {
+            clientForEntry(entry)?.currencySuffix ?? "₽"
+        }
+
+        var totalsByCurrency: [String: Double] = [:]
+        for entry in sortedEntries {
+            let suffix = suffixForEntry(entry)
+            totalsByCurrency[suffix, default: 0] += entry.cost
+        }
+        let totalText = totalsByCurrency.keys.sorted().map { suffix in
+            currency(totalsByCurrency[suffix] ?? 0, suffix: suffix)
+        }.joined(separator: "  ·  ")
+
+        let totalDuration = sortedEntries.reduce(0.0) { $0 + $1.duration }
+        let hours = Int(totalDuration) / 3600
+        let minutes = (Int(totalDuration) % 3600) / 60
+        let durationText = "\(hours) ч \(minutes) мин"
+
+        // The filtered-history report uses the application's brand red,
+        // independent of individual client colors.
+        let accentColor = NSColor.systemRed
+
+        // Build a hierarchical report: client → project → time entries.
+        // Group order follows the newest activity, while entries remain newest first.
+        struct ClientGroup {
+            let key: String
+            let name: String
+            let client: Client?
+            var entriesByProject: [String: [TimeEntry]]
+            var latestDate: Date
+        }
+
+        func projectKey(for entry: TimeEntry) -> String {
+            if let task = entry.task {
+                return "task:\(task.persistentModelID)"
+            }
+            return "legacy:\(entry.taskName)"
+        }
+
+        var groupsByKey: [String: ClientGroup] = [:]
+        for entry in sortedEntries {
+            let client = clientForEntry(entry)
+            let key = client?.id?.uuidString ?? "name:\(entry.clientName)"
+            let clientName = client?.name ?? entry.clientName
+            let projectKey = projectKey(for: entry)
+            if var group = groupsByKey[key] {
+                group.entriesByProject[projectKey, default: []].append(entry)
+                group.latestDate = max(group.latestDate, entry.startDate)
+                groupsByKey[key] = group
+            } else {
+                groupsByKey[key] = ClientGroup(
+                    key: key,
+                    name: clientName,
+                    client: client,
+                    entriesByProject: [projectKey: [entry]],
+                    latestDate: entry.startDate
+                )
+            }
+        }
+
+        let orderedGroups = groupsByKey.values.sorted { $0.latestDate > $1.latestDate }
+        var blocks: [HistoryReportBlock] = []
+        var rowIndex = 0
+
+        for group in orderedGroups {
+            let clientColor: NSColor
+            if let client = group.client {
+                clientColor = NSColor(ClientColorStore.shared.color(for: client))
+                    .usingColorSpace(.deviceRGB) ?? NSColor.systemGray
+            } else {
+                clientColor = NSColor.systemGray
+            }
+
+            blocks.append(.clientGap)
+            blocks.append(.client(name: group.name, color: clientColor))
+            let orderedProjects = group.entriesByProject.keys.sorted { first, second in
+                let firstDate = group.entriesByProject[first]?.map(\.startDate).max() ?? .distantPast
+                let secondDate = group.entriesByProject[second]?.map(\.startDate).max() ?? .distantPast
+                return firstDate > secondDate
+            }
+
+            var clientDuration: TimeInterval = 0
+            var clientTotals: [String: Double] = [:]
+            for projectKey in orderedProjects {
+                let projectEntries = (group.entriesByProject[projectKey] ?? []).sorted { $0.startDate > $1.startDate }
+                let representativeEntry = projectEntries.first
+                let projectName = representativeEntry?.task?.name ?? representativeEntry?.taskName ?? projectKey
+                let matchingTask = representativeEntry?.task ?? tasks.first(where: {
+                    $0.name == projectName && ($0.client?.name ?? "Без клиента") == group.name
+                })
+                let projectRate = matchingTask?.hourlyRate ?? 0
+                let projectCurrency = matchingTask?.client?.currencySuffix ?? group.client?.currencySuffix ?? "₽"
+                let rateText = "\(currency(projectRate, suffix: projectCurrency))/ч"
+                blocks.append(.project(name: projectName, rate: rateText))
+                for entry in projectEntries {
+                    let layout = makeEntryLayout(entry: entry, index: rowIndex)
+                    blocks.append(.entry(layout, color: clientColor))
+                    rowIndex += 1
+                    clientDuration += entry.duration
+                    let suffix = suffixForEntry(entry)
+                    clientTotals[suffix, default: 0] += entry.cost
+                }
+            }
+
+            let totalHours = Int(clientDuration) / 3600
+            let totalMinutes = (Int(clientDuration) % 3600) / 60
+            let clientAmount = clientTotals.keys.sorted().map { suffix in
+                currency(clientTotals[suffix] ?? 0, suffix: suffix)
+            }.joined(separator: "  ·  ")
+            blocks.append(.clientTotal(
+                name: group.name,
+                duration: "\(totalHours) ч \(totalMinutes) мин",
+                amount: clientAmount.isEmpty ? "—" : clientAmount
+            ))
+        }
+
+        let firstRowsY = pageHeight - 285
+        let nextRowsY = pageHeight - 130
+        let firstPageCapacity = firstRowsY - bottomMargin
+        let nextPageCapacity = nextRowsY - bottomMargin
+
+        var pages: [[HistoryReportBlock]] = []
+        var currentPage: [HistoryReportBlock] = []
+        var availableHeight = firstPageCapacity
+        var activeClient: (name: String, color: NSColor)?
+        var activeProject: (name: String, rate: String)?
+
+        func startNextPage(repeatingClient: Bool, repeatingProject: Bool) {
+            if !currentPage.isEmpty {
+                pages.append(currentPage)
+            }
+            currentPage = []
+            availableHeight = nextPageCapacity
+
+            // Keep the hierarchy visible when a long client/project continues
+            // on another page. These repeated headings consume the same height
+            // that the renderer uses below.
+            if repeatingClient, let client = activeClient {
+                currentPage.append(.client(name: client.name, color: client.color))
+                availableHeight -= HistoryReportBlock.client(name: client.name, color: client.color).height
+            }
+            if repeatingProject, let project = activeProject {
+                currentPage.append(.project(name: project.name, rate: project.rate))
+                availableHeight -= HistoryReportBlock.project(name: project.name, rate: project.rate).height
+            }
+        }
+
+        for block in blocks {
+            // Heights here must match the renderer's actual cursor movement.
+            // In particular, a client heading consumes 24 pt, not the former
+            // 29 pt estimate. Reserve enough room for the first child row so
+            // headings are not stranded at the bottom of a page.
+            let requiredHeight: CGFloat
+            switch block {
+            case .client:
+                requiredHeight = HistoryReportBlock.client(name: "", color: .clear).height
+                    + HistoryReportBlock.project(name: "", rate: "").height + 24
+            case .project:
+                requiredHeight = HistoryReportBlock.project(name: "", rate: "").height + 24
+            default:
+                requiredHeight = block.height
+            }
+
+            if requiredHeight > availableHeight, !currentPage.isEmpty {
+                switch block {
+                case .client:
+                    startNextPage(repeatingClient: false, repeatingProject: false)
+                case .project:
+                    startNextPage(repeatingClient: true, repeatingProject: false)
+                case .entry:
+                    startNextPage(repeatingClient: true, repeatingProject: true)
+                case .clientTotal:
+                    startNextPage(repeatingClient: true, repeatingProject: false)
+                case .clientGap:
+                    startNextPage(repeatingClient: false, repeatingProject: false)
+                }
+            }
+
+            // A pathological long comment can make a single row taller than
+            // the remaining page. Move it intact to a fresh page rather than
+            // letting it push the following rows into a misleading overflow.
+            if block.height > availableHeight, !currentPage.isEmpty {
+                startNextPage(repeatingClient: true, repeatingProject: true)
+            }
+
+            currentPage.append(block)
+            availableHeight -= block.height
+
+            switch block {
+            case .clientGap:
+                break
+            case .client(let name, let color):
+                activeClient = (name, color)
+                activeProject = nil
+            case .project(let name, let rate):
+                activeProject = (name, rate)
+            case .entry, .clientTotal:
+                break
+            }
+        }
+
+        if !currentPage.isEmpty { pages.append(currentPage) }
+        if pages.isEmpty { pages.append([]) }
+
+        for pageIndex in pages.indices {
+            context.beginPage(mediaBox: &mediaBox)
+            context.setFillColor(NSColor.white.cgColor)
+            context.fill(CGRect(x: 0, y: 0, width: pageWidth, height: pageHeight))
 
             if pageIndex == 0 {
-
-                drawFirstPageHeader(
-                    task: task,
+                drawHistoryHeader(
+                    title: task?.name ?? "История рабочего времени",
+                    periodTitle: workPeriodText(for: sortedEntries, fallback: periodTitle),
+                    clientTitle: clientTitle,
+                    paymentTitle: paymentTitle,
                     durationText: durationText,
                     entryCount: sortedEntries.count,
-                    totalCost: totalCost,
+                    totalText: totalText.isEmpty ? "—" : totalText,
                     accentColor: accentColor,
                     in: context
                 )
             }
 
-            let headerY: CGFloat =
-                pageIndex == 0
-                ? pageHeight - 320
-                : pageHeight - 95
+            let headerY = pageIndex == 0 ? pageHeight - 260 : pageHeight - 95
+            drawTableHeader(at: headerY, in: context)
+            var currentY = pageIndex == 0 ? firstRowsY : nextRowsY
 
-            drawTableHeader(
-                at: headerY,
-                in: context
-            )
-
-            var currentY: CGFloat =
-                pageIndex == 0
-                ? firstRowsY
-                : nextRowsY
-
-            let pageEntries = pages[pageIndex]
-
-            if pageEntries.isEmpty {
-
-                drawText(
-                    "Записей пока нет",
-                    at: CGPoint(
-                        x: margin,
-                        y: currentY - 4
-                    ),
-                    attributes: bodyAttributes,
-                    in: context
-                )
-
+            if pages[pageIndex].isEmpty {
+                drawText("Записей за выбранный период нет", at: CGPoint(x: margin, y: currentY - 4), attributes: bodyAttributes, in: context)
             } else {
+                for block in pages[pageIndex] {
+                    switch block {
+                    case .clientGap:
+                        currentY -= HistoryReportBlock.clientGap.height
 
-                for layout in pageEntries {
+                    case .client(let name, let color):
+                        currentY -= 5
+                        // Small client marker shares the same left axis as the table rows.
+                        drawCenteredVerticalMarker(
+                            color: color,
+                            x: 36,
+                            centerY: currentY,
+                            width: 3,
+                            height: 18,
+                            in: context
+                        )
+                        drawVerticallyCenteredText(name, x: 50, centerY: currentY, attributes: [
+                            .font: NSFont.systemFont(ofSize: 10, weight: .bold),
+                            .foregroundColor: NSColor(calibratedWhite: 0.12, alpha: 1)
+                        ], in: context)
+                        currentY -= 19
 
-                    drawEntryRow(
-                        layout.entry,
-                        index: layout.index,
-                        y: currentY,
-                        accentColor: accentColor,
-                        commentLines: layout.commentLines,
-                        blockHeight: layout.height,
-                        in: context
-                    )
+                    case .project(let name, let rate):
+                        // Project name and hourly rate share one heading row.
+                        let projectAttributes: [NSAttributedString.Key: Any] = [
+                            .font: NSFont.systemFont(ofSize: 8.5, weight: .semibold),
+                            .foregroundColor: NSColor(calibratedWhite: 0.38, alpha: 1)
+                        ]
+                        drawText("\(name.prefix(42))  •  \(rate)", at: CGPoint(x: 50, y: currentY - 2), attributes: projectAttributes, in: context)
+                        currentY -= 27
 
-                    currentY -= layout.height
+                    case .entry(let layout, let clientColor):
+                        drawEntryRow(
+                            layout.entry,
+                            index: layout.index,
+                            y: currentY,
+                            accentColor: clientColor,
+                            commentLines: layout.commentLines,
+                            blockHeight: layout.height,
+                            currencySuffix: suffixForEntry(layout.entry),
+                            in: context
+                        )
+                        currentY -= layout.height
+
+                    case .clientTotal(let name, let duration, let amount):
+                        currentY -= 5
+                        drawLine(
+                            from: CGPoint(x: 50, y: currentY),
+                            to: CGPoint(x: pageWidth - margin, y: currentY),
+                            color: NSColor(calibratedWhite: 0.84, alpha: 1),
+                            width: 0.7,
+                            in: context
+                        )
+                        // Naming the client in the subtotal makes it unambiguous even across a page break.
+                        let subtotalCenterY = currentY - 12
+                        drawVerticallyCenteredText("ИТОГО · \(name)", x: 50, centerY: subtotalCenterY, attributes: [
+                            .font: NSFont.systemFont(ofSize: 8, weight: .bold),
+                            .foregroundColor: NSColor(calibratedWhite: 0.28, alpha: 1)
+                        ], in: context)
+                        drawVerticallyCenteredText(duration, x: 370, centerY: subtotalCenterY, attributes: [
+                            .font: NSFont.systemFont(ofSize: 8, weight: .bold),
+                            .foregroundColor: NSColor(calibratedWhite: 0.18, alpha: 1)
+                        ], in: context)
+                        drawVerticallyCenteredText(amount, x: 460, centerY: subtotalCenterY, attributes: [
+                            .font: NSFont.systemFont(ofSize: 8, weight: .bold),
+                            .foregroundColor: NSColor(calibratedWhite: 0.18, alpha: 1)
+                        ], in: context)
+                        currentY -= 31
+                    }
                 }
             }
-
-            drawFooter(
-                page: pageIndex + 1,
-                totalPages: pageCount,
-                in: context
-            )
-
-            context.endPDFPage()
+            drawFooter(page: pageIndex + 1, totalPages: pages.count, in: context)
+            context.endPage()
         }
-
         context.closePDF()
-
         return data as Data
     }
 
-    // MARK: - First Page Header
+    private static func drawBrandWordmark(at point: CGPoint, in context: CGContext) {
+        let font = NSFont.systemFont(ofSize: 25, weight: .semibold)
+        let whiteAttributes: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: NSColor.white
+        ]
+        let redAttributes: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: NSColor.systemRed
+        ]
 
-    private static func drawFirstPageHeader(
-        task: WorkTask,
+        func width(of text: String, attributes: [NSAttributedString.Key: Any]) -> CGFloat {
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attributes))
+            return CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+        }
+
+        drawText("se", at: point, attributes: whiteAttributes, in: context)
+        let colonX = point.x + width(of: "se", attributes: whiteAttributes)
+        drawText(":", at: CGPoint(x: colonX, y: point.y), attributes: redAttributes, in: context)
+        let suffixX = colonX + width(of: ":", attributes: redAttributes)
+        drawText("cu tracker", at: CGPoint(x: suffixX, y: point.y), attributes: whiteAttributes, in: context)
+    }
+
+    private static func drawHistoryHeader(
+        title: String,
+        periodTitle: String,
+        clientTitle: String,
+        paymentTitle: String,
         durationText: String,
         entryCount: Int,
-        totalCost: Double,
+        totalText: String,
         accentColor: NSColor,
         in context: CGContext
     ) {
-
-        // Main dark header
-
-        context.setFillColor(
-            NSColor(
-                calibratedRed: 0.105,
-                green: 0.12,
-                blue: 0.15,
-                alpha: 1
-            ).cgColor
-        )
-
-        context.fill(
-            CGRect(
-                x: 0,
-                y: pageHeight - 170,
-                width: pageWidth,
-                height: 170
-            )
-        )
-
-        // Accent stripe
-
+        context.setFillColor(NSColor(calibratedRed: 0.105, green: 0.12, blue: 0.15, alpha: 1).cgColor)
+        context.fill(CGRect(x: 0, y: pageHeight - 125, width: pageWidth, height: 125))
         context.setFillColor(accentColor.cgColor)
+        context.fill(CGRect(x: 0, y: pageHeight - 125, width: 6, height: 125))
 
-        context.fill(
-            CGRect(
-                x: 0,
-                y: pageHeight - 170,
-                width: 6,
-                height: 170
-            )
-        )
+        drawBrandWordmark(at: CGPoint(x: margin, y: pageHeight - 56), in: context)
+        drawText("Подробная детализация выполненных работ", at: CGPoint(x: margin, y: pageHeight - 79), attributes: subtitleAttributes, in: context)
+        drawText("Период работ: \(periodTitle)", at: CGPoint(x: margin, y: pageHeight - 102), attributes: [
+            .font: NSFont.systemFont(ofSize: 8),
+            .foregroundColor: NSColor(calibratedWhite: 0.62, alpha: 1)
+        ], in: context)
 
-        drawText(
-            "ПРОЕКТНЫЙ ОТЧЁТ",
-            at: CGPoint(
-                x: margin,
-                y: pageHeight - 48
-            ),
-            attributes: [
-                .font: NSFont.systemFont(
-                    ofSize: 8,
-                    weight: .bold
-                ),
-                .foregroundColor: NSColor(
-                    calibratedWhite: 0.65,
-                    alpha: 1
-                )
-            ],
-            in: context
-        )
-
-        let title = String(task.name.prefix(55))
-
-        drawText(
-            title,
-            at: CGPoint(
-                x: margin,
-                y: pageHeight - 83
-            ),
-            attributes: titleAttributes,
-            in: context
-        )
-
-        drawText(
-            "Рабочее время и стоимость выполненных работ",
-            at: CGPoint(
-                x: margin,
-                y: pageHeight - 105
-            ),
-            attributes: subtitleAttributes,
-            in: context
-        )
-
-        // Client indicator
-
-        drawDot(
-            color: accentColor,
-            at: CGPoint(
-                x: margin,
-                y: pageHeight - 135
-            ),
-            size: 8,
-            in: context
-        )
-
-        let clientName =
-            task.client?.name ?? "Без клиента"
-
-        drawText(
-            clientName,
-            at: CGPoint(
-                x: margin + 15,
-                y: pageHeight - 135
-            ),
-            attributes: subtitleAttributes,
-            in: context
-        )
-
-        let rateText =
-            "Ставка: \(currency(task.hourlyRate))/ч"
-
-        drawText(
-            rateText,
-            at: CGPoint(
-                x: 300,
-                y: pageHeight - 135
-            ),
-            attributes: subtitleAttributes,
-            in: context
-        )
-
-        drawText(
-            "Сформировано: \(formattedGeneratedDate())",
-            at: CGPoint(
-                x: margin,
-                y: pageHeight - 155
-            ),
-            attributes: [
-                .font: NSFont.systemFont(ofSize: 8),
-                .foregroundColor: NSColor(
-                    calibratedWhite: 0.62,
-                    alpha: 1
-                )
-            ],
-            in: context
-        )
-
-        // Summary cards
-
-        let cardY = pageHeight - 260
+        let cardY = pageHeight - 200
         let cardHeight: CGFloat = 64
         let cardGap: CGFloat = 12
-
-        let cardWidth =
-            (pageWidth - margin * 2 - cardGap * 2) / 3
-
-        drawSummaryCard(
-            title: "ОБЩЕЕ ВРЕМЯ",
-            value: durationText,
-            x: margin,
-            y: cardY,
-            width: cardWidth,
-            height: cardHeight,
-            accentColor: accentColor,
-            in: context
-        )
-
-        drawSummaryCard(
-            title: "ЗАПИСЕЙ",
-            value: "\(entryCount)",
-            x: margin + cardWidth + cardGap,
-            y: cardY,
-            width: cardWidth,
-            height: cardHeight,
-            accentColor: accentColor,
-            in: context
-        )
-
-        drawSummaryCard(
-            title: "ИТОГО",
-            value: currency(totalCost),
-            x: margin + (cardWidth + cardGap) * 2,
-            y: cardY,
-            width: cardWidth,
-            height: cardHeight,
-            accentColor: accentColor,
-            in: context
-        )
+        let cardWidth = (pageWidth - margin * 2 - cardGap * 2) / 3
+        drawSummaryCard(title: "ОБЩЕЕ ВРЕМЯ", value: durationText, x: margin, y: cardY, width: cardWidth, height: cardHeight, accentColor: accentColor, in: context)
+        drawSummaryCard(title: "ЗАПИСЕЙ", value: "\(entryCount)", x: margin + cardWidth + cardGap, y: cardY, width: cardWidth, height: cardHeight, accentColor: accentColor, in: context)
+        drawSummaryCard(title: "ИТОГО", value: totalText, x: margin + (cardWidth + cardGap) * 2, y: cardY, width: cardWidth, height: cardHeight, accentColor: accentColor, in: context)
     }
 
     // MARK: - Summary Card
@@ -3318,7 +3976,7 @@ enum DashboardReportRenderer {
         drawText(
             "НАЧАЛО",
             at: CGPoint(
-                x: 165,
+                x: 190,
                 y: y
             ),
             attributes: sectionAttributes,
@@ -3328,7 +3986,7 @@ enum DashboardReportRenderer {
         drawText(
             "КОНЕЦ",
             at: CGPoint(
-                x: 245,
+                x: 280,
                 y: y
             ),
             attributes: sectionAttributes,
@@ -3338,7 +3996,7 @@ enum DashboardReportRenderer {
         drawText(
             "ВРЕМЯ",
             at: CGPoint(
-                x: 330,
+                x: 370,
                 y: y
             ),
             attributes: sectionAttributes,
@@ -3348,7 +4006,7 @@ enum DashboardReportRenderer {
         drawText(
             "СУММА",
             at: CGPoint(
-                x: 430,
+                x: 460,
                 y: y
             ),
             attributes: sectionAttributes,
@@ -3382,6 +4040,7 @@ enum DashboardReportRenderer {
         accentColor: NSColor,
         commentLines: [CTLine],
         blockHeight: CGFloat,
+        currencySuffix: String? = nil,
         in context: CGContext
     ) {
 
@@ -3392,28 +4051,24 @@ enum DashboardReportRenderer {
             height: blockHeight - 2
         )
 
-        if index % 2 == 0 {
-
-            drawRoundedRect(
-                rowRect,
-                radius: 4,
-                color: NSColor(
-                    calibratedWhite: 0.965,
-                    alpha: 1
-                ),
-                in: context
-            )
-        }
-
-        // Client color indicator
-
-        drawDot(
+        // The alternating grey row fill made the report feel striped and
+        // visually disconnected from the clean summary page. Keep rows white.
+        // The marker follows the complete row block, including wrapped comments.
+        // Center the complete content group (main values + wrapped comment)
+        // inside the row. The main values sit above the comment block; their
+        // shared center is offset by half the comment height. The marker stays
+        // centered on the full container and spans its complete content height.
+        let commentBlockHeight = commentLines.isEmpty
+            ? CGFloat(0)
+            : 6 + CGFloat(commentLines.count) * 11 + 3
+        let contentCenterY = rowRect.midY + commentBlockHeight / 2
+        let markerHeight = max(CGFloat(18), rowRect.height - 4)
+        drawCenteredVerticalMarker(
             color: accentColor,
-            at: CGPoint(
-                x: 36,
-                y: y - 1
-            ),
-            size: 6,
+            x: 36,
+            centerY: rowRect.midY,
+            width: 3,
+            height: markerHeight,
             in: context
         )
 
@@ -3422,60 +4077,50 @@ enum DashboardReportRenderer {
 
         // Date
 
-        drawText(
+        drawVerticallyCenteredText(
             dateFormatter.string(from: entry.startDate),
-            at: CGPoint(
-                x: 50,
-                y: y
-            ),
+            x: 50,
+            centerY: contentCenterY,
             attributes: bodyAttributes,
             in: context
         )
 
         // Start time
 
-        drawText(
+        drawVerticallyCenteredText(
             timeFormatter.string(from: entry.startDate),
-            at: CGPoint(
-                x: 165,
-                y: y
-            ),
+            x: 190,
+            centerY: contentCenterY,
             attributes: bodyAttributes,
             in: context
         )
 
         // End time
 
-        drawText(
+        drawVerticallyCenteredText(
             timeFormatter.string(from: entry.endDate),
-            at: CGPoint(
-                x: 245,
-                y: y
-            ),
+            x: 280,
+            centerY: contentCenterY,
             attributes: bodyAttributes,
             in: context
         )
 
         // Duration
 
-        drawText(
+        drawVerticallyCenteredText(
             entry.formattedDuration,
-            at: CGPoint(
-                x: 330,
-                y: y
-            ),
+            x: 370,
+            centerY: contentCenterY,
             attributes: bodyAttributes,
             in: context
         )
 
         // Cost
 
-        drawText(
-            currency(entry.cost),
-            at: CGPoint(
-                x: 430,
-                y: y
-            ),
+        drawVerticallyCenteredText(
+            currency(entry.cost, suffix: currencySuffix ?? entry.task?.client?.currencySuffix ?? "₽"),
+            x: 460,
+            centerY: contentCenterY,
             attributes: bodyAttributes,
             in: context
         )
@@ -3490,7 +4135,7 @@ enum DashboardReportRenderer {
 
             context.textPosition = CGPoint(
                 x: 50,
-                y: y - 12 - CGFloat(lineIndex) * 11
+                y: contentCenterY - 18 - CGFloat(lineIndex) * 11
             )
 
             CTLineDraw(line, context)
@@ -3525,7 +4170,7 @@ enum DashboardReportRenderer {
         )
 
         drawText(
-            "se:cu tracker • Проектный отчёт",
+            "se:cu tracker • Отчёт о рабочем времени",
             at: CGPoint(
                 x: margin,
                 y: 27
@@ -3543,5 +4188,100 @@ enum DashboardReportRenderer {
             attributes: footerAttributes,
             in: context
         )
+    }
+}
+
+
+struct ControlClickSelectionMonitor: NSViewRepresentable {
+    let onControlClick: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onControlClick: onControlClick)
+    }
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView(frame: .zero)
+        context.coordinator.hostView = view
+        DispatchQueue.main.async { context.coordinator.installIfNeeded() }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        context.coordinator.hostView = nsView
+        context.coordinator.onControlClick = onControlClick
+        DispatchQueue.main.async { context.coordinator.installIfNeeded() }
+    }
+
+    static func dismantleNSView(_ nsView: NSView, coordinator: Coordinator) {
+        coordinator.removeMonitor()
+    }
+
+    final class Coordinator {
+        var onControlClick: () -> Void
+        weak var hostView: NSView?
+        private weak var monitoredWindow: NSWindow?
+        private var monitor: Any?
+
+        init(onControlClick: @escaping () -> Void) {
+            self.onControlClick = onControlClick
+        }
+
+        func installIfNeeded() {
+            guard let view = hostView, let window = view.window else { return }
+            guard monitoredWindow !== window || monitor == nil else { return }
+            removeMonitor()
+            monitoredWindow = window
+
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .rightMouseDown) { [weak self] event in
+                guard let self,
+                      event.modifierFlags.contains(.control),
+                      let view = self.hostView,
+                      let viewWindow = view.window,
+                      let eventWindow = event.window else {
+                    return event
+                }
+
+                let screenPoint = eventWindow.convertPoint(toScreen: event.locationInWindow)
+                let viewRectInWindow = view.convert(view.bounds, to: nil)
+                let viewRectOnScreen = viewWindow.convertToScreen(viewRectInWindow)
+
+                guard viewRectOnScreen.contains(screenPoint) else { return event }
+
+                DispatchQueue.main.async {
+                    self.onControlClick()
+                }
+                return nil
+            }
+        }
+
+        func removeMonitor() {
+            if let monitor {
+                NSEvent.removeMonitor(monitor)
+                self.monitor = nil
+            }
+            monitoredWindow = nil
+        }
+
+        deinit {
+            removeMonitor()
+        }
+    }
+}
+
+
+private struct WindowTitleHider: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        let view = WindowTitleHiderView()
+        return view
+    }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+}
+
+private final class WindowTitleHiderView: NSView {
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        DispatchQueue.main.async { [weak self] in
+            self?.window?.title = ""
+        }
     }
 }

@@ -33,12 +33,7 @@ struct TasksView: View {
 
                         Spacer()
 
-                        Text(
-                            task.hourlyRate,
-                            format: .currency(
-                                code: "RUB"
-                            )
-                        )
+                        Text(MoneyFormatting.format(task.hourlyRate, suffix: task.client?.currencySuffix ?? "₽"))
                     }
                     .font(.caption)
                     .foregroundStyle(.secondary)

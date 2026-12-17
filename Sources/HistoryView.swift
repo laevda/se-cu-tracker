@@ -24,6 +24,10 @@ struct HistoryView: View {
     @State private var customEndDate = Date()
     @State private var selectedClient: Client?
     @State private var selectedTask: WorkTask?
+    @State private var paymentFilter: HistoryPaymentFilter = .all
+    @State private var showingStartCalendar = false
+    @State private var showingEndCalendar = false
+    private let openedFromProject: Bool
     @State private var showingNewEntry = false
     @State private var editingEntry: TimeEntry?
     @State private var entryToDelete: TimeEntry?
@@ -39,6 +43,22 @@ struct HistoryView: View {
 
     private let russianLocale = Locale(identifier: "ru_RU")
 
+    init(
+        project: WorkTask? = nil,
+        initialEntries: [TimeEntry] = []
+    ) {
+        openedFromProject = project != nil
+        _selectedTask = State(initialValue: project)
+        _selectedClient = State(initialValue: project?.client)
+
+        // История проекта открывается за всё время. Клиент и проект уже выбраны
+        // выше, поэтому ограничивать даты первой/последней записью не нужно:
+        // новые записи с любой датой должны сразу попадать в список.
+        _period = State(initialValue: .all)
+        _customStartDate = State(initialValue: Calendar.current.startOfDay(for: Date()))
+        _customEndDate = State(initialValue: Date())
+    }
+
     private var filteredEntries: [TimeEntry] {
         entries.filter { entry in
             guard entry.startDate >= periodStart,
@@ -47,19 +67,46 @@ struct HistoryView: View {
             }
 
             if let selectedClient {
-                guard entry.clientName == selectedClient.name else {
+                let isCurrentProjectClient = selectedTask?.client?.persistentModelID
+                    == selectedClient.persistentModelID
+                if !isCurrentProjectClient && entry.clientName != selectedClient.name {
                     return false
                 }
             }
 
             if let selectedTask {
-                guard entry.taskName == selectedTask.name else {
-                    return false
+                if let linkedTask = entry.task {
+                    guard linkedTask.persistentModelID == selectedTask.persistentModelID else {
+                        return false
+                    }
+                } else {
+                    guard entry.taskName == selectedTask.name else {
+                        return false
+                    }
                 }
+            }
+
+            let entryIsPaid = isEntryPaid(entry)
+            switch paymentFilter {
+            case .all:
+                break
+            case .paid:
+                guard entryIsPaid else { return false }
+            case .unpaid:
+                guard !entryIsPaid else { return false }
             }
 
             return true
         }
+    }
+
+    private func isEntryPaid(_ entry: TimeEntry) -> Bool {
+        if let linkedTask = entry.task {
+            return linkedTask.isPaid
+        }
+        return tasks.first(where: {
+            $0.name == entry.taskName && ($0.client?.name ?? "") == entry.clientName
+        })?.isPaid ?? false
     }
 
     private var groupedEntries: [(Date, [TimeEntry])] {
@@ -95,12 +142,13 @@ struct HistoryView: View {
             content
         }
         .frame(minWidth: 850, minHeight: 600)
-        .environment(\.locale, russianLocale)
+                .environment(\.locale, russianLocale)
         .sheet(isPresented: $showingNewEntry) {
             EditTimeEntryView(
                 entry: nil,
                 clients: clients,
-                tasks: tasks
+                tasks: tasks,
+                initialTask: openedFromProject ? selectedTask : nil
             )
         }
         .sheet(item: $editingEntry) { entry in
@@ -176,10 +224,10 @@ struct HistoryView: View {
     private var header: some View {
         HStack {
             VStack(alignment: .leading, spacing: 3) {
-                Text("История")
+                Text(openedFromProject ? "История проекта" : "История")
                     .font(.title2.weight(.semibold))
 
-                Text("Учёт рабочего времени")
+                Text(selectedTask?.name ?? "Учёт рабочего времени")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -209,18 +257,20 @@ struct HistoryView: View {
                 Button {
                     exportPDF()
                 } label: {
-                    Label("Экспорт PDF", systemImage: "doc.richtext")
+                    Label("Экспорт PDF", systemImage: "arrow.down.doc")
                 }
             } label: {
-                Label("Экспорт", systemImage: "square.and.arrow.up")
+                Label("Экспорт", systemImage: "arrow.down.doc")
             }
+            .buttonStyle(.borderedProminent)
+            .tint(.accentColor)
 
             Button {
                 showingNewEntry = true
             } label: {
-                Label("Добавить", systemImage: "plus")
+                Label("Добавить запись", systemImage: "plus")
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.bordered)
 
             Button {
                 dismiss()
@@ -235,52 +285,101 @@ struct HistoryView: View {
     // MARK: - Filters
 
     private var filters: some View {
-        HStack(spacing: 12) {
-            Picker("Период", selection: $period) {
-                ForEach(HistoryPeriod.allCases) { item in
-                    Text(item.title).tag(item)
+        VStack(alignment: .leading, spacing: 13) {
+            HStack(spacing: 16) {
+                Picker("Клиент", selection: $selectedClient) {
+                    Text("Все клиенты").tag(nil as Client?)
+                    ForEach(clients) { client in
+                        Text(client.name).tag(Optional(client))
+                    }
+                }
+                .frame(width: 190)
+
+                Picker("Проект", selection: $selectedTask) {
+                    Text("Все проекты").tag(nil as WorkTask?)
+                    ForEach(tasks) { task in
+                        Text(task.name).tag(Optional(task))
+                    }
+                }
+                .frame(width: 220)
+
+                Picker("Оплата", selection: $paymentFilter) {
+                    ForEach(HistoryPaymentFilter.allCases) { filter in
+                        Text(filter.title).tag(filter)
+                    }
+                }
+                .frame(width: 145)
+                Spacer(minLength: 0)
+            }
+
+            HStack(spacing: 14) {
+                HStack(spacing: 20) {
+                    ForEach(HistoryPeriod.allCases) { item in
+                        Button {
+                            period = item
+                        } label: {
+                            HStack(spacing: 7) {
+                                Image(systemName: period == item ? "largecircle.fill.circle" : "circle")
+                                    .font(.system(size: 13, weight: .regular))
+                                Text(item.title)
+                                    .font(.system(size: 12))
+                            }
+                            .foregroundStyle(period == item ? Color.accentColor : Color.primary)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .fixedSize(horizontal: true, vertical: false)
+
+                dateInput(title: "С", date: $customStartDate)
+                    .disabled(period != .custom)
+                    .popover(isPresented: $showingStartCalendar, arrowEdge: .bottom) {
+                    HistoryCalendarPopover(
+                        title: "Начало периода",
+                        date: $customStartDate,
+                        onToday: { customStartDate = Calendar.current.startOfDay(for: Date()) },
+                        onDone: { showingStartCalendar = false }
+                    )
+                }
+
+                dateInput(title: "По", date: $customEndDate)
+                    .disabled(period != .custom)
+                    .popover(isPresented: $showingEndCalendar, arrowEdge: .bottom) {
+                    HistoryCalendarPopover(
+                        title: "Окончание периода",
+                        date: $customEndDate,
+                        onToday: { customEndDate = Calendar.current.startOfDay(for: Date()) },
+                        onDone: { showingEndCalendar = false }
+                    )
                 }
             }
-            .frame(width: 150)
-
-            if period == .custom {
-                DatePicker(
-                    "С",
-                    selection: $customStartDate,
-                    displayedComponents: .date
-                )
-                .labelsHidden()
-
-                DatePicker(
-                    "До",
-                    selection: $customEndDate,
-                    displayedComponents: .date
-                )
-                .labelsHidden()
-            }
-
-            Picker("Клиент", selection: $selectedClient) {
-                Text("Все клиенты").tag(nil as Client?)
-
-                ForEach(clients) { client in
-                    Text(client.name).tag(Optional(client))
-                }
-            }
-            .frame(width: 180)
-
-            Picker("Задача", selection: $selectedTask) {
-                Text("Все задачи").tag(nil as WorkTask?)
-
-                ForEach(tasks) { task in
-                    Text(task.name).tag(Optional(task))
-                }
-            }
-            .frame(width: 220)
-
-            Spacer()
         }
+        .controlSize(.regular)
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
+    }
+
+    private func dateInput(title: String, date: Binding<Date>) -> some View {
+        HStack(spacing: 5) {
+            Text(title)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+            DateTextField(date: date) {
+                if title == "С" {
+                    showingStartCalendar = true
+                    showingEndCalendar = false
+                } else {
+                    showingEndCalendar = true
+                    showingStartCalendar = false
+                }
+            }
+            .frame(width: 82, height: 22)
+        }
+        .padding(.horizontal, 7)
+        .frame(height: 26)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.22), lineWidth: 1))
     }
 
     // MARK: - Summary
@@ -301,8 +400,8 @@ struct HistoryView: View {
 
             SummaryCard(
                 title: "Стоимость",
-                value: totalCost.formatted(.currency(code: "RUB")),
-                icon: "rublesign.circle"
+                value: MoneyFormatting.groupedTotal(entries: filteredEntries, clients: clients),
+                icon: "banknote"
             )
 
             Spacer()
@@ -569,334 +668,55 @@ struct HistoryView: View {
     // MARK: - PDF Export
 
     private func exportPDF() {
-        let pageWidth: CGFloat = 595
-        let pageHeight: CGFloat = 842
-        let margin: CGFloat = 40
-
-        let mutableData = NSMutableData()
-
-        guard let consumer = CGDataConsumer(data: mutableData) else {
-            showExportError(
-                NSError(
-                    domain: "TimeTracker",
-                    code: 2,
-                    userInfo: [
-                        NSLocalizedDescriptionKey:
-                            "Не удалось создать PDF-контекст."
-                    ]
-                )
-            )
-            return
-        }
-
-        var mediaBox = CGRect(
-            x: 0,
-            y: 0,
-            width: pageWidth,
-            height: pageHeight
-        )
-
-        guard let context = CGContext(
-            consumer: consumer,
-            mediaBox: &mediaBox,
-            nil
-        ) else {
-            showExportError(
-                NSError(
-                    domain: "TimeTracker",
-                    code: 3,
-                    userInfo: [
-                        NSLocalizedDescriptionKey:
-                            "Не удалось создать PDF-контекст."
-                    ]
-                )
-            )
-            return
-        }
-
-        let contentWidth = pageWidth - margin * 2
-        var currentY = pageHeight - margin
-        var hasContentOnPage = false
-
-        func beginPDFPage() {
-            context.beginPDFPage(
-                [
-                    kCGPDFContextMediaBox as String:
-                        CGRect(
-                            x: 0,
-                            y: 0,
-                            width: pageWidth,
-                            height: pageHeight
-                        )
-                ] as CFDictionary
-            )
-
-            context.saveGState()
-            context.translateBy(x: 0, y: pageHeight)
-            context.scaleBy(x: 1, y: -1)
-
-            currentY = margin
-            hasContentOnPage = false
-        }
-
-        func endPDFPage() {
-            context.restoreGState()
-            context.endPDFPage()
-            hasContentOnPage = false
-        }
-
-        func startNewPage() {
-            beginPDFPage()
-        }
-
-        func drawText(
-            _ text: String,
-            x: CGFloat,
-            y: CGFloat,
-            font: NSFont,
-            color: NSColor = .black
-        ) {
-            let attributes: [NSAttributedString.Key: Any] = [
-                .font: font,
-                .foregroundColor: color
-            ]
-
-            let attributed = NSAttributedString(
-                string: text,
-                attributes: attributes
-            )
-
-            let graphicsContext = NSGraphicsContext(
-                cgContext: context,
-                flipped: true
-            )
-
-            NSGraphicsContext.saveGraphicsState()
-            NSGraphicsContext.current = graphicsContext
-
-            attributed.draw(at: NSPoint(x: x, y: y))
-
-            NSGraphicsContext.restoreGraphicsState()
-            hasContentOnPage = true
-        }
-
-        func drawTitle(x: CGFloat, y: CGFloat) {
-            let title = NSMutableAttributedString(
-                string: "se:cu tracker",
-                attributes: [
-                    .font: NSFont.boldSystemFont(ofSize: 22),
-                    .foregroundColor: NSColor.black
-                ]
-            )
-
-            title.addAttribute(
-                .foregroundColor,
-                value: NSColor(
-                    red: 1.0,
-                    green: 0.0,
-                    blue: 0.0,
-                    alpha: 1.0
-                ),
-                range: NSRange(location: 2, length: 1)
-            )
-
-            let graphicsContext = NSGraphicsContext(
-                cgContext: context,
-                flipped: true
-            )
-
-            NSGraphicsContext.saveGraphicsState()
-            NSGraphicsContext.current = graphicsContext
-
-            title.draw(at: NSPoint(x: x, y: y))
-
-            NSGraphicsContext.restoreGraphicsState()
-            hasContentOnPage = true
-        }
-
-        func ensureSpace(_ height: CGFloat) {
-            if currentY + height > pageHeight - margin {
-                endPDFPage()
-                startNewPage()
+        let representedTasks = tasks.filter { task in
+            filteredEntries.contains { entry in
+                if let linked = entry.task {
+                    return linked.persistentModelID == task.persistentModelID
+                }
+                return entry.taskName == task.name
+                    && entry.clientName == (task.client?.name ?? "Без клиента")
             }
         }
+        let reports = representedTasks.map { task in
+            (task: task, entries: filteredEntries.filter { entry in
+                if let linked = entry.task {
+                    return linked.persistentModelID == task.persistentModelID
+                }
+                return entry.taskName == task.name
+                    && entry.clientName == (task.client?.name ?? "Без клиента")
+            })
+        }.filter { !$0.entries.isEmpty }
 
-        beginPDFPage()
-
-        drawTitle(x: margin, y: currentY)
-        currentY += 34
-
-        drawText(
-            "История рабочего времени",
-            x: margin,
-            y: currentY,
-            font: NSFont.systemFont(ofSize: 13),
-            color: .darkGray
-        )
-
-        currentY += 24
-
-        drawText(
-            "Период: \(periodTitleForPDF())",
-            x: margin,
-            y: currentY,
-            font: NSFont.systemFont(ofSize: 11),
-            color: .darkGray
-        )
-
-        currentY += 30
-
-        drawText(
-            "Всего: \(formattedDuration(totalDuration))",
-            x: margin,
-            y: currentY,
-            font: NSFont.boldSystemFont(ofSize: 12)
-        )
-
-        drawText(
-            "Стоимость: \(totalCost.formatted(.currency(code: "RUB")))",
-            x: margin + contentWidth * 0.55,
-            y: currentY,
-            font: NSFont.boldSystemFont(ofSize: 12)
-        )
-
-        currentY += 34
-
-        for (day, dayEntries) in groupedEntries {
-            ensureSpace(60)
-
-            drawText(
-                formattedDay(day),
-                x: margin,
-                y: currentY,
-                font: NSFont.boldSystemFont(ofSize: 13)
+        let data: Data
+        if reports.isEmpty {
+            // Preserve a useful empty-history export for filters with no matches.
+            data = DashboardReportRenderer.makeHistoryPDF(
+                entries: filteredEntries,
+                clients: clients,
+                task: selectedTask,
+                periodTitle: periodTitleForPDF(),
+                clientTitle: selectedClient?.name ?? "Все клиенты",
+                paymentTitle: paymentFilter.title
             )
-
-            currentY += 22
-
-            for entry in dayEntries {
-                ensureSpace(62)
-
-                drawText(
-                    entry.taskName,
-                    x: margin,
-                    y: currentY,
-                    font: NSFont.boldSystemFont(ofSize: 10)
-                )
-
-                drawText(
-                    entry.formattedDuration,
-                    x: margin + contentWidth * 0.55,
-                    y: currentY,
-                    font: NSFont.monospacedSystemFont(
-                        ofSize: 10,
-                        weight: .regular
-                    )
-                )
-
-                drawText(
-                    entry.formattedCost,
-                    x: margin + contentWidth * 0.78,
-                    y: currentY,
-                    font: NSFont.systemFont(ofSize: 10)
-                )
-
-                currentY += 16
-
-                let clientText = entry.clientName.isEmpty
-                    ? ""
-                    : "\(entry.clientName) • "
-
-                var clientTextX = margin
-
-                if !entry.clientName.isEmpty,
-                   let client = client(for: entry) {
-                    let nsColor = NSColor(
-                        ClientColorStore.shared.color(for: client)
-                    )
-
-                    if let rgbColor = nsColor.usingColorSpace(.deviceRGB) {
-                        context.setFillColor(rgbColor.cgColor)
-                        context.fillEllipse(
-                            in: CGRect(
-                                x: margin,
-                                y: currentY + 3,
-                                width: 6,
-                                height: 6
-                            )
-                        )
-
-                        clientTextX = margin + 12
-                    }
-                }
-
-                drawText(
-                    "\(clientText)\(formattedTime(entry.startDate)) – \(formattedTime(entry.endDate))",
-                    x: clientTextX,
-                    y: currentY,
-                    font: NSFont.systemFont(ofSize: 8),
-                    color: .darkGray
-                )
-
-                currentY += 14
-
-                if !entry.note.isEmpty {
-                    ensureSpace(20)
-
-                    drawText(
-                        "Комментарий: \(entry.note)",
-                        x: margin,
-                        y: currentY,
-                        font: NSFont.systemFont(ofSize: 8),
-                        color: .darkGray
-                    )
-
-                    currentY += 14
-                }
-
-                currentY += 8
-            }
-
-            currentY += 8
-        }
-
-        if !hasContentOnPage {
-            drawText(
-                "Нет записей за выбранный период.",
-                x: margin,
-                y: currentY,
-                font: NSFont.systemFont(ofSize: 11)
+        } else {
+            data = DashboardReportRenderer.makeUnifiedReportPDF(
+                reports: reports,
+                clients: clients,
+                periodTitle: periodTitleForPDF(),
+                clientTitle: selectedClient?.name ?? "Все клиенты",
+                paymentTitle: paymentFilter.title
             )
         }
 
-        endPDFPage()
-        context.closePDF()
-
-        let data = mutableData as Data
-
-        guard !data.isEmpty else {
+        guard !data.isEmpty,
+              let pdf = PDFDocument(data: data),
+              pdf.pageCount > 0 else {
             showExportError(
                 NSError(
                     domain: "TimeTracker",
                     code: 4,
                     userInfo: [
-                        NSLocalizedDescriptionKey:
-                            "PDF-файл получился пустым."
-                    ]
-                )
-            )
-            return
-        }
-
-        guard let pdf = PDFDocument(data: data),
-              pdf.pageCount > 0 else {
-            showExportError(
-                NSError(
-                    domain: "TimeTracker",
-                    code: 5,
-                    userInfo: [
-                        NSLocalizedDescriptionKey:
-                            "Не удалось проверить созданный PDF-файл."
+                        NSLocalizedDescriptionKey: "Не удалось сформировать PDF-отчёт по истории."
                     ]
                 )
             )
@@ -1004,6 +824,102 @@ struct HistoryView: View {
     }
 }
 
+private struct DateTextField: View {
+    @Binding var date: Date
+    let openCalendar: () -> Void
+    @State private var text = ""
+
+    private static let formatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "ru_RU")
+        formatter.dateFormat = "dd.MM.yyyy"
+        return formatter
+    }()
+
+    var body: some View {
+        HStack(spacing: 3) {
+            TextField("дд.мм.гггг", text: $text)
+                .textFieldStyle(.plain)
+                .font(.system(size: 11, weight: .medium, design: .rounded))
+                .monospacedDigit()
+                .onSubmit(commit)
+                .onChange(of: date) { text = Self.formatter.string(from: date) }
+                .onAppear { text = Self.formatter.string(from: date) }
+            Button(action: openCalendar) {
+                Image(systemName: "calendar")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func commit() {
+        if let parsed = Self.formatter.date(from: text) {
+            date = Calendar.current.startOfDay(for: parsed)
+        } else {
+            text = Self.formatter.string(from: date)
+        }
+    }
+}
+
+private struct HistoryCalendarPopover: View {
+    let title: String
+    @Binding var date: Date
+    let onToday: () -> Void
+    let onDone: () -> Void
+
+    var body: some View {
+        VStack(alignment: .center, spacing: 6.5) {
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title)
+                        .font(.headline)
+                    Text(date.formatted(.dateTime.day().month(.wide).year()))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button(action: onDone) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 24, height: 24)
+                        .background(Color.secondary.opacity(0.10), in: Circle())
+                }
+                .buttonStyle(.plain)
+            }
+
+            DatePicker("", selection: $date, displayedComponents: .date)
+                .labelsHidden()
+                .datePickerStyle(.graphical)
+                .environment(\.locale, Locale(identifier: "ru_RU"))
+                .frame(width: 286, alignment: .center)
+                .padding(.horizontal, 3)
+
+            Divider()
+
+            HStack {
+                Button("Сегодня") {
+                    onToday()
+                }
+                .buttonStyle(.borderless)
+                Spacer()
+                Button("Готово", action: onDone)
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+            }
+        }
+        // Единый внешний воздух вокруг заголовка, даты и нижних кнопок.
+        // Календарная сетка сохраняет собственные размеры и интервалы.
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
+        .frame(width: 326)
+        .background(.regularMaterial)
+    }
+
+}
+
 // MARK: - History Period
 
 enum HistoryPeriod: String, CaseIterable, Identifiable {
@@ -1029,6 +945,22 @@ enum HistoryPeriod: String, CaseIterable, Identifiable {
             return "Месяц"
         case .custom:
             return "Свой период"
+        }
+    }
+}
+
+enum HistoryPaymentFilter: String, CaseIterable, Identifiable {
+    case all
+    case paid
+    case unpaid
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .all: return "Все"
+        case .paid: return "Оплачено"
+        case .unpaid: return "Не оплачено"
         }
     }
 }
@@ -1112,7 +1044,7 @@ struct TimeEntryRow: View {
                 Text(entry.formattedDuration)
                     .font(.system(.body, design: .monospaced))
 
-                Text(entry.formattedCost)
+                Text(MoneyFormatting.format(entry.cost, suffix: client?.currencySuffix ?? entry.task?.client?.currencySuffix ?? "₽"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -1185,7 +1117,8 @@ struct EditTimeEntryView: View {
     init(
         entry: TimeEntry?,
         clients: [Client],
-        tasks: [WorkTask]
+        tasks: [WorkTask],
+        initialTask: WorkTask? = nil
     ) {
         self.entry = entry
         self.clients = clients
@@ -1295,15 +1228,17 @@ struct EditTimeEntryView: View {
                 )
             )
 
+            let defaultTask = initialTask ?? tasks.first
+
             _rateText = State(
                 initialValue: String(
                     format: "%.2f",
-                    AppSettings.shared.defaultHourlyRate
+                    defaultTask?.hourlyRate ?? 0
                 )
             )
 
             _note = State(initialValue: "")
-            _selectedTask = State(initialValue: tasks.first)
+            _selectedTask = State(initialValue: defaultTask)
         }
     }
 
@@ -1314,7 +1249,7 @@ struct EditTimeEntryView: View {
 
             ScrollView {
                 editorContent
-                    .frame(maxWidth: 620)
+                    .frame(width: 656, alignment: .leading)
                     .frame(maxWidth: .infinity)
             }
 
@@ -1323,7 +1258,7 @@ struct EditTimeEntryView: View {
         }
         .frame(width: 760, height: 800)
         .background(Color(nsColor: .windowBackgroundColor))
-        .environment(\.locale, Locale(identifier: "ru_RU"))
+                .environment(\.locale, Locale(identifier: "ru_RU"))
         .onChange(of: selectedTask?.persistentModelID) {
             guard let selectedTask else {
                 return
@@ -1356,6 +1291,18 @@ struct EditTimeEntryView: View {
             }
 
             Spacer()
+
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Закрыть")
         }
         .padding(.horizontal, 28)
         .padding(.vertical, 18)
@@ -1369,7 +1316,6 @@ struct EditTimeEntryView: View {
             timeCard
             rateCard
             noteCard
-            calculationCard
         }
         .padding(24)
     }
@@ -1496,9 +1442,9 @@ struct EditTimeEntryView: View {
                 displayedComponents: .date
             )
             .labelsHidden()
-            .datePickerStyle(.field)
+            .datePickerStyle(.compact)
             .controlSize(.large)
-            .frame(width: 260, alignment: .leading)
+            .frame(width: 280, alignment: .leading)
 
             HStack(spacing: 6) {
                 timeInputColumn(
@@ -1570,34 +1516,36 @@ struct EditTimeEntryView: View {
         placeholder: String,
         field: TimeField
     ) -> some View {
-        TextField(placeholder, text: value)
-            .textFieldStyle(.plain)
-            .font(.system(size: 20, weight: .medium, design: .monospaced))
-            .multilineTextAlignment(.center)
-            .frame(width: 64, height: 48)
-            .background(
-                Color(nsColor: .textBackgroundColor),
-                in: RoundedRectangle(cornerRadius: 8)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 8)
-                    .stroke(
-                        focusedField == field
-                        ? Color.accentColor
-                        : Color.secondary.opacity(0.20),
-                        lineWidth: focusedField == field ? 2 : 1
-                    )
-            )
-            .focused($focusedField, equals: field)
-            .onChange(of: value.wrappedValue) {
-                let normalized = normalizeTimeInput(value.wrappedValue)
-
-                if normalized != value.wrappedValue {
-                    value.wrappedValue = normalized
-                }
-
-                synchronizeDates()
+        CenteredTimeTextField(
+            text: value,
+            isFocused: focusedField == field,
+            onFocusChange: { isFocused in
+                focusedField = isFocused ? field : nil
             }
+        )
+        .frame(width: 64, height: 48)
+        .background(
+            Color(nsColor: .textBackgroundColor),
+            in: RoundedRectangle(cornerRadius: 8)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(
+                    focusedField == field
+                    ? Color.accentColor
+                    : Color.secondary.opacity(0.20),
+                    lineWidth: focusedField == field ? 2 : 1
+                )
+        )
+        .onChange(of: value.wrappedValue) {
+            let normalized = normalizeTimeInput(value.wrappedValue)
+
+            if normalized != value.wrappedValue {
+                value.wrappedValue = normalized
+            }
+
+            synchronizeDates()
+        }
     }
 
     // MARK: - Rate
@@ -1605,52 +1553,71 @@ struct EditTimeEntryView: View {
     private var rateCard: some View {
         editorCard {
             VStack(alignment: .leading, spacing: 10) {
-                editorSectionTitle("Ставка", icon: "rublesign.circle")
+                editorSectionTitle("Ставка", icon: "banknote")
 
-                HStack(spacing: 12) {
-                    TextField("0", text: $rateText)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 18, weight: .medium, design: .monospaced))
-                        .multilineTextAlignment(.trailing)
-                        .frame(width: 170, height: 46)
-                        .padding(.horizontal, 12)
-                        .background(
-                            Color(nsColor: .textBackgroundColor),
-                            in: RoundedRectangle(cornerRadius: 8)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8)
-                                .stroke(
-                                    focusedField == .rate
-                                    ? Color.accentColor
-                                    : Color.secondary.opacity(0.20),
-                                    lineWidth: focusedField == .rate ? 2 : 1
-                                )
-                        )
-                        .focused($focusedField, equals: .rate)
-                        .onChange(of: rateText) {
-                            let normalized = normalizeRateText(rateText)
-
-                            if normalized != rateText {
-                                rateText = normalized
-                            }
+                HStack(spacing: 8) {
+                    CenteredRateTextField(
+                        text: $rateText,
+                        isFocused: focusedField == .rate,
+                        onFocusChange: { isFocused in
+                            focusedField = isFocused ? .rate : nil
                         }
-
-                    Text("₽ / час")
-                        .foregroundStyle(.secondary)
-
-                    Spacer()
-
-                    VStack(alignment: .trailing, spacing: 3) {
-                        Text("Стоимость")
-
-                        Text(
-                            calculatedCost.formatted(
-                                .currency(code: "RUB")
+                    )
+                    .frame(width: 142, height: 46)
+                    .padding(.horizontal, 10)
+                    .background(
+                        Color(nsColor: .textBackgroundColor),
+                        in: RoundedRectangle(cornerRadius: 8)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8)
+                            .stroke(
+                                focusedField == .rate
+                                ? Color.accentColor
+                                : Color.secondary.opacity(0.20),
+                                lineWidth: focusedField == .rate ? 2 : 1
                             )
-                        )
-                        .font(.headline)
+                    )
+                    .onChange(of: rateText) {
+                        let normalized = normalizeRateText(rateText)
+                        if normalized != rateText {
+                            rateText = normalized
+                        }
                     }
+
+                    Text("\(selectedTask?.client?.currencySuffix ?? clients.first(where: { $0.name == (entry?.clientName ?? "") })?.currencySuffix ?? "₽") / час")
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .layoutPriority(1)
+
+                    Spacer(minLength: 10)
+
+                    HStack(spacing: 24) {
+                        VStack(alignment: .center, spacing: 3) {
+                            Text("Длительность")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+
+                            Text(formattedDuration(currentDuration))
+                                .font(.system(.headline, design: .monospaced).weight(.bold))
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                        .frame(width: 112, alignment: .center)
+
+                        VStack(alignment: .trailing, spacing: 3) {
+                            Text("Стоимость")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+
+                            Text(
+                                MoneyFormatting.format(calculatedCost, suffix: selectedTask?.client?.currencySuffix ?? clients.first(where: { $0.name == (entry?.clientName ?? "") })?.currencySuffix ?? "₽")
+                            )
+                            .font(.headline)
+                            .fixedSize(horizontal: true, vertical: false)
+                        }
+                        .frame(width: 130, alignment: .trailing)
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
                 }
             }
         }
@@ -1686,52 +1653,6 @@ struct EditTimeEntryView: View {
                 )
             }
         }
-    }
-
-    // MARK: - Calculation
-
-    private var calculationCard: some View {
-        HStack(spacing: 12) {
-            calculationItem(
-                title: "Длительность",
-                value: formattedDuration(currentDuration),
-                icon: "timer"
-            )
-
-            calculationItem(
-                title: "Стоимость",
-                value: calculatedCost.formatted(.currency(code: "RUB")),
-                icon: "rublesign.circle"
-            )
-        }
-    }
-
-    private func calculationItem(
-        title: String,
-        value: String,
-        icon: String
-    ) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: icon)
-                .foregroundStyle(.secondary)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                Text(value)
-                    .font(.system(.body, design: .monospaced))
-            }
-
-            Spacer()
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            Color.secondary.opacity(0.07),
-            in: RoundedRectangle(cornerRadius: 10)
-        )
     }
 
     // MARK: - Card Helpers
@@ -1909,6 +1830,9 @@ struct EditTimeEntryView: View {
             entry.endDate = endDate
             entry.taskName = selectedTask.name
             entry.clientName = clientName
+            if abs(rate - entry.hourlyRate) > 0.0001 {
+                entry.isRateOverridden = abs(rate - selectedTask.hourlyRate) > 0.0001
+            }
             entry.hourlyRate = rate
             entry.note = note
             entry.task = selectedTask
@@ -1929,6 +1853,7 @@ struct EditTimeEntryView: View {
             newEntry.id = UUID()
             newEntry.updatedAt = Date()
             newEntry.task = selectedTask
+            newEntry.isRateOverridden = abs(rate - selectedTask.hourlyRate) > 0.0001
 
             modelContext.insert(newEntry)
         }
@@ -1953,6 +1878,183 @@ struct EditTimeEntryView: View {
             minutes,
             remainingSeconds
         )
+    }
+}
+
+// MARK: - Centered Rate Input
+
+/// Использует ту же вертикальную геометрию NSTextFieldCell, что и поля времени,
+/// чтобы значение ставки не меняло положение после потери фокуса.
+private struct CenteredRateTextField: NSViewRepresentable {
+    @Binding var text: String
+    let isFocused: Bool
+    let onFocusChange: (Bool) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    func makeNSView(context: Context) -> NSTextField {
+        let field = NSTextField(frame: .zero)
+        field.cell = VerticallyCenteredTimeTextFieldCell(textCell: text)
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.alignment = .right
+        field.font = .monospacedSystemFont(ofSize: 18, weight: .medium)
+        field.textColor = .labelColor
+        field.lineBreakMode = .byClipping
+        field.maximumNumberOfLines = 1
+        field.isEditable = true
+        field.isSelectable = true
+        field.isEnabled = true
+        field.cell?.isEditable = true
+        field.cell?.isSelectable = true
+        field.cell?.isScrollable = true
+        field.cell?.wraps = false
+        field.delegate = context.coordinator
+        field.setContentHuggingPriority(.required, for: .vertical)
+        field.setContentCompressionResistancePriority(.required, for: .vertical)
+        context.coordinator.parent = self
+        return field
+    }
+
+    func updateNSView(_ nsView: NSTextField, context: Context) {
+        context.coordinator.parent = self
+        nsView.font = .monospacedSystemFont(ofSize: 18, weight: .medium)
+        nsView.isEditable = true
+        nsView.isSelectable = true
+        nsView.isEnabled = true
+        nsView.cell?.isEditable = true
+        nsView.cell?.isSelectable = true
+
+        if nsView.currentEditor() == nil, nsView.stringValue != text {
+            nsView.stringValue = text
+        }
+    }
+
+    final class Coordinator: NSObject, NSTextFieldDelegate {
+        var parent: CenteredRateTextField
+
+        init(_ parent: CenteredRateTextField) {
+            self.parent = parent
+        }
+
+        func controlTextDidChange(_ notification: Notification) {
+            guard let field = notification.object as? NSTextField else { return }
+            if parent.text != field.stringValue {
+                parent.text = field.stringValue
+            }
+        }
+
+        func controlTextDidBeginEditing(_ notification: Notification) {
+            parent.onFocusChange(true)
+        }
+
+        func controlTextDidEndEditing(_ notification: Notification) {
+            if let field = notification.object as? NSTextField,
+               parent.text != field.stringValue {
+                parent.text = field.stringValue
+            }
+            parent.onFocusChange(false)
+        }
+    }
+}
+
+// MARK: - Centered Time Input
+
+/// NSTextFieldCell может менять вертикальную посадку текста после завершения
+/// редактирования. Явно центрируем область отрисовки, чтобы неактивные поля
+/// оставались на той же оси, что и поле с фокусом.
+private final class VerticallyCenteredTimeTextFieldCell: NSTextFieldCell {
+    override func drawingRect(forBounds rect: NSRect) -> NSRect {
+        var drawing = super.drawingRect(forBounds: rect)
+        let measured = cellSize(forBounds: rect)
+        let height = min(measured.height, rect.height)
+        drawing.origin.y = rect.midY - height / 2
+        drawing.size.height = height
+        return drawing
+    }
+}
+
+private struct CenteredTimeTextField: NSViewRepresentable {
+    @Binding var text: String
+    let isFocused: Bool
+    let onFocusChange: (Bool) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    func makeNSView(context: Context) -> NSTextField {
+        let field = NSTextField(frame: .zero)
+        field.cell = VerticallyCenteredTimeTextFieldCell(textCell: text)
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.alignment = .center
+        field.font = .monospacedSystemFont(ofSize: 20, weight: .medium)
+        field.textColor = .labelColor
+        field.lineBreakMode = .byClipping
+        field.maximumNumberOfLines = 1
+        // При замене стандартной cell на собственную явно сохраняем
+        // интерактивность NSTextField: иначе поле может выглядеть активным,
+        // но не переходить в режим редактирования по клику.
+        field.isEditable = true
+        field.isSelectable = true
+        field.isEnabled = true
+        field.cell?.isEditable = true
+        field.cell?.isSelectable = true
+        field.cell?.isScrollable = true
+        field.cell?.wraps = false
+        field.delegate = context.coordinator
+        field.setContentHuggingPriority(.required, for: .vertical)
+        field.setContentCompressionResistancePriority(.required, for: .vertical)
+        context.coordinator.parent = self
+        return field
+    }
+
+    func updateNSView(_ nsView: NSTextField, context: Context) {
+        context.coordinator.parent = self
+        nsView.font = .monospacedSystemFont(ofSize: 20, weight: .medium)
+        nsView.isEditable = true
+        nsView.isSelectable = true
+        nsView.isEnabled = true
+        nsView.cell?.isEditable = true
+        nsView.cell?.isSelectable = true
+
+        let isEditing = nsView.currentEditor() != nil
+        if !isEditing, nsView.stringValue != text {
+            nsView.stringValue = text
+        }
+
+    }
+
+    final class Coordinator: NSObject, NSTextFieldDelegate {
+        var parent: CenteredTimeTextField
+
+        init(_ parent: CenteredTimeTextField) {
+            self.parent = parent
+        }
+
+        func controlTextDidChange(_ notification: Notification) {
+            guard let field = notification.object as? NSTextField else { return }
+            if parent.text != field.stringValue {
+                parent.text = field.stringValue
+            }
+        }
+
+        func controlTextDidBeginEditing(_ notification: Notification) {
+            parent.onFocusChange(true)
+        }
+
+        func controlTextDidEndEditing(_ notification: Notification) {
+            if let field = notification.object as? NSTextField,
+               parent.text != field.stringValue {
+                parent.text = field.stringValue
+            }
+            parent.onFocusChange(false)
+        }
     }
 }
 

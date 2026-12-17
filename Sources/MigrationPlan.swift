@@ -8,7 +8,9 @@ enum SecuTrackerMigrationPlan: SchemaMigrationPlan {
         [
             SchemaV1.self,
             SchemaV2.self,
-            SchemaV3.self
+            SchemaV3.self,
+            SchemaV4.self,
+            SchemaV5.self
         ]
     }
 
@@ -90,7 +92,37 @@ enum SecuTrackerMigrationPlan: SchemaMigrationPlan {
 
                     try context.save()
                 }
+            ),
+            MigrationStage.custom(
+                fromVersion: SchemaV3.self,
+                toVersion: SchemaV4.self,
+                willMigrate: nil,
+                didMigrate: { context in
+                    let tasks = try context.fetch(FetchDescriptor<SchemaV4.WorkTask>())
+                    for task in tasks {
+                        task.isRateOverridden = abs(task.hourlyRate - (task.client?.hourlyRate ?? task.hourlyRate)) > 0.0001
+                    }
+
+                    let entries = try context.fetch(FetchDescriptor<SchemaV4.TimeEntry>())
+                    for entry in entries {
+                        entry.isRateOverridden = abs(entry.hourlyRate - (entry.task?.hourlyRate ?? entry.hourlyRate)) > 0.0001
+                    }
+                    try context.save()
+                }
+            ),
+            MigrationStage.custom(
+                fromVersion: SchemaV4.self,
+                toVersion: SchemaV5.self,
+                willMigrate: nil,
+                didMigrate: { context in
+                    let clients = try context.fetch(FetchDescriptor<SchemaV5.Client>())
+                    for client in clients where client.currencySuffix.isEmpty {
+                        client.currencySuffix = "₽"
+                    }
+                    try context.save()
+                }
             )
+
         ]
     }
 }

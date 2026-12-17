@@ -2,6 +2,14 @@
 import Foundation
 import SwiftData
 
+struct SyncBackupInfo: Identifiable {
+    let id: String
+    let createdAt: Date
+    let clientsCount: Int
+    let tasksCount: Int
+    let entriesCount: Int
+}
+
 struct SyncResult {
     let clientsCount: Int
     let tasksCount: Int
@@ -13,6 +21,57 @@ struct SyncResult {
 final class SyncService {
 
     private let fileName = "sync-data.json"
+    private let deviceIDKey = "SecuTracker.SyncDeviceID"
+    private let deviceSnapshotPrefix = "sync-data-device-"
+    private let deviceSnapshotSuffix = ".json"
+    private let deviceSnapshotsFolderName = "secu-tracker-devices"
+
+    private var deviceID: String {
+        if let existing = UserDefaults.standard.string(forKey: deviceIDKey),
+           !existing.isEmpty {
+            return existing
+        }
+        let created = UUID().uuidString.lowercased()
+        UserDefaults.standard.set(created, forKey: deviceIDKey)
+        return created
+    }
+
+    private var deviceSnapshotName: String {
+        "\(deviceSnapshotPrefix)\(deviceID)\(deviceSnapshotSuffix)"
+    }
+
+    // MARK: - Удалённые клиенты
+
+    private static let pendingClientDeletionsKey =
+        "SecuTracker.PendingClientDeletions"
+
+    static func recordClientDeletion(
+        _ id: UUID,
+        taskIDs: [UUID] = [],
+        entryIDs: [UUID] = []
+    ) {
+        var clientIDs = pendingClientDeletionIDs()
+        clientIDs.insert(id)
+        UserDefaults.standard.set(clientIDs.map(\.uuidString), forKey: pendingClientDeletionsKey)
+
+        for taskID in taskIDs {
+            recordTaskDeletion(taskID)
+        }
+        for entryID in entryIDs {
+            recordEntryDeletion(entryID)
+        }
+    }
+
+    private static func pendingClientDeletionIDs() -> Set<UUID> {
+        let stored = UserDefaults.standard.stringArray(forKey: pendingClientDeletionsKey) ?? []
+        return Set(stored.compactMap(UUID.init(uuidString:)))
+    }
+
+    private static func clearPendingClientDeletions(_ ids: Set<UUID>) {
+        var pending = pendingClientDeletionIDs()
+        pending.subtract(ids)
+        UserDefaults.standard.set(pending.map(\.uuidString), forKey: pendingClientDeletionsKey)
+    }
 
     // MARK: - Удалённые проекты
 
@@ -93,172 +152,415 @@ final class SyncService {
 
         try context.save()
 
-        let fileURL = folderURL.appendingPathComponent(fileName)
+        // Фиксируем состояние этого Mac до любого merge с удалёнными данными.
+        // Даже неудачная синхронизация оставит точку восстановления.
+        try createBackup(context: context, folderURL: folderURL)
 
-        if !FileManager.default.fileExists(atPath: fileURL.path) {
-            let emptyDocument = SyncDocument()
-            let data = try makeEncoder().encode(emptyDocument)
-            try data.write(to: fileURL, options: .atomic)
+        let fileURL = folderURL.appendingPathComponent(fileName)
+        let snapshotsFolderURL = folderURL.appendingPathComponent(
+            deviceSnapshotsFolderName,
+            isDirectory: true
+        )
+        try FileManager.default.createDirectory(
+            at: snapshotsFolderURL,
+            withIntermediateDirectories: true
+        )
+        let snapshotURL = snapshotsFolderURL.appendingPathComponent(deviceSnapshotName)
+
+        try ensureUbiquitousItemIsDownloaded(at: fileURL)
+
+        var remoteDocuments: [SyncDocument] = []
+        if FileManager.default.fileExists(atPath: fileURL.path) {
+            remoteDocuments.append(try readDocument(at: fileURL))
+        }
+
+        let snapshotURLs = try FileManager.default.contentsOfDirectory(
+            at: snapshotsFolderURL,
+            includingPropertiesForKeys: [.isRegularFileKey, .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey],
+            options: []
+        ).filter {
+            $0.lastPathComponent.hasPrefix(deviceSnapshotPrefix)
+                && $0.lastPathComponent.hasSuffix(deviceSnapshotSuffix)
+        }
+
+        for url in snapshotURLs {
+            try ensureUbiquitousItemIsDownloaded(at: url)
+            if FileManager.default.fileExists(atPath: url.path) {
+                remoteDocuments.append(try readDocument(at: url))
+            }
+        }
+
+        let pendingClientDeletions = Self.pendingClientDeletionIDs()
+        let pendingTaskDeletions = Self.pendingTaskDeletionIDs()
+        let pendingEntryDeletions = Self.pendingEntryDeletionIDs()
+
+        let mergedRemote = Self.combine(remoteDocuments)
+        let deletedClientIDs = Set(mergedRemote.deletedClientIDs).union(pendingClientDeletions)
+        let deletedTaskIDs = Set(mergedRemote.deletedTaskIDs).union(pendingTaskDeletions)
+        let deletedEntryIDs = Set(mergedRemote.deletedEntryIDs).union(pendingEntryDeletions)
+
+        try merge(
+            mergedRemote,
+            deletedClientIDs: deletedClientIDs,
+            deletedTaskIDs: deletedTaskIDs,
+            deletedEntryIDs: deletedEntryIDs,
+            into: context
+        )
+
+        try context.save()
+
+        let allPendingClientDeletions = Self.pendingClientDeletionIDs()
+        let allPendingTaskDeletions = Self.pendingTaskDeletionIDs()
+        let allPendingEntryDeletions = Self.pendingEntryDeletionIDs()
+
+        let finalDeletedClientIDs = deletedClientIDs.union(allPendingClientDeletions)
+        let finalDeletedTaskIDs = deletedTaskIDs.union(allPendingTaskDeletions)
+        let finalDeletedEntryIDs = deletedEntryIDs.union(allPendingEntryDeletions)
+
+        let mergedDocument = try makeDocument(
+            from: context,
+            deletedClientIDs: finalDeletedClientIDs,
+            deletedTaskIDs: finalDeletedTaskIDs,
+            deletedEntryIDs: finalDeletedEntryIDs
+        )
+
+        let data = try makeEncoder().encode(mergedDocument)
+
+        // Сначала сохраняем независимый снимок этого Mac. Даже если общий JSON
+        // окажется устаревшим из-за задержки iCloud, данные устройства останутся.
+        try coordinatedWrite(data, to: snapshotURL)
+        try coordinatedWrite(data, to: fileURL)
+
+        Self.clearPendingClientDeletions(allPendingClientDeletions)
+        Self.clearPendingTaskDeletions(allPendingTaskDeletions)
+        Self.clearPendingEntryDeletions(allPendingEntryDeletions)
+
+        return SyncResult(
+            clientsCount: mergedDocument.clients.count,
+            tasksCount: mergedDocument.tasks.count,
+            entriesCount: mergedDocument.entries.count,
+            fileURL: fileURL
+        )
+    }
+
+    // MARK: - Резервные копии
+
+    private let backupsFolderName = "secu-tracker-backups"
+    private let backupFilePrefix = "backup-"
+
+    @discardableResult
+    private func createBackup(context: ModelContext, folderURL: URL) throws -> URL {
+        let backupsFolder = folderURL.appendingPathComponent(backupsFolderName, isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: backupsFolder,
+            withIntermediateDirectories: true
+        )
+
+        let document = try makeDocument(
+            from: context,
+            deletedClientIDs: Self.pendingClientDeletionIDs(),
+            deletedTaskIDs: Self.pendingTaskDeletionIDs(),
+            deletedEntryIDs: Self.pendingEntryDeletionIDs()
+        )
+        let data = try makeEncoder().encode(document)
+        let timestamp = Self.backupTimestampFormatter.string(from: Date())
+        let fileName = "\(backupFilePrefix)\(timestamp)-\(deviceID)-\(UUID().uuidString.lowercased()).json"
+        let backupURL = backupsFolder.appendingPathComponent(fileName)
+        try coordinatedWrite(data, to: backupURL)
+        return backupURL
+    }
+
+    func listBackups(folderURL: URL) throws -> [SyncBackupInfo] {
+        let backupsFolder = folderURL.appendingPathComponent(backupsFolderName, isDirectory: true)
+        guard FileManager.default.fileExists(atPath: backupsFolder.path) else { return [] }
+
+        let urls = try FileManager.default.contentsOfDirectory(
+            at: backupsFolder,
+            includingPropertiesForKeys: [.creationDateKey, .contentModificationDateKey],
+            options: [.skipsHiddenFiles]
+        ).filter {
+            $0.lastPathComponent.hasPrefix(backupFilePrefix) && $0.pathExtension.lowercased() == "json"
+        }
+
+        var result: [SyncBackupInfo] = []
+        for url in urls {
+            do {
+                try ensureUbiquitousItemIsDownloaded(at: url)
+                let document = try readDocument(at: url)
+                let values = try url.resourceValues(forKeys: [.creationDateKey, .contentModificationDateKey])
+                let date = Self.backupDate(from: url.lastPathComponent)
+                    ?? values.creationDate
+                    ?? values.contentModificationDate
+                    ?? .distantPast
+                result.append(SyncBackupInfo(
+                    id: url.lastPathComponent,
+                    createdAt: date,
+                    clientsCount: document.clients.count,
+                    tasksCount: document.tasks.count,
+                    entriesCount: document.entries.count
+                ))
+            } catch SyncServiceError.iCloudNotReady(_) {
+                // Не показываем ещё не загруженную копию как доступную для восстановления.
+                continue
+            }
+        }
+        return result.sorted { $0.createdAt > $1.createdAt }
+    }
+
+    func deleteBackup(_ backupID: String, folderURL: URL) throws {
+        // Разрешаем удалять только файлы резервных копий внутри выделенного каталога.
+        guard backupID == URL(fileURLWithPath: backupID).lastPathComponent,
+              backupID.hasPrefix(backupFilePrefix),
+              backupID.lowercased().hasSuffix(".json") else {
+            throw SyncServiceError.invalidSyncFile
+        }
+
+        let backupsFolder = folderURL.appendingPathComponent(backupsFolderName, isDirectory: true)
+        let backupURL = backupsFolder.appendingPathComponent(backupID)
+        guard FileManager.default.fileExists(atPath: backupURL.path) else {
+            throw SyncServiceError.invalidSyncFile
         }
 
         let coordinator = NSFileCoordinator(filePresenter: nil)
         var coordinationError: NSError?
-        var operationError: Error?
-        var result: SyncResult?
+        var deletionError: Error?
+        coordinator.coordinate(writingItemAt: backupURL, options: .forDeleting, error: &coordinationError) { coordinatedURL in
+            do {
+                try FileManager.default.removeItem(at: coordinatedURL)
+            } catch {
+                deletionError = error
+            }
+        }
+        if let coordinationError {
+            throw SyncServiceError.coordination(coordinationError.localizedDescription)
+        }
+        if let deletionError { throw deletionError }
+    }
 
-        coordinator.coordinate(
-            writingItemAt: fileURL,
-            options: .forMerging,
-            error: &coordinationError
-        ) { coordinatedURL in
+    func restoreFromBackup(
+        _ backupID: String,
+        context: ModelContext,
+        folderURL: URL
+    ) throws -> SyncResult {
+        // Защита от подстановки произвольного пути вместо имени файла.
+        guard backupID == URL(fileURLWithPath: backupID).lastPathComponent,
+              backupID.hasPrefix(backupFilePrefix),
+              backupID.lowercased().hasSuffix(".json") else {
+            throw SyncServiceError.invalidSyncFile
+        }
 
+        let backupsFolder = folderURL.appendingPathComponent(backupsFolderName, isDirectory: true)
+        let backupURL = backupsFolder.appendingPathComponent(backupID)
+        try ensureUbiquitousItemIsDownloaded(at: backupURL)
+        let restored = try readDocument(at: backupURL)
+
+        // Сохраняем текущее состояние перед откатом, чтобы действие было обратимым.
+        try context.save()
+        try createBackup(context: context, folderURL: folderURL)
+
+        let currentEntries = try context.fetch(FetchDescriptor<TimeEntry>())
+        let currentTasks = try context.fetch(FetchDescriptor<WorkTask>())
+        let currentClients = try context.fetch(FetchDescriptor<Client>())
+        for entry in currentEntries { context.delete(entry) }
+        for task in currentTasks { context.delete(task) }
+        for client in currentClients { context.delete(client) }
+        try context.save()
+
+        try merge(
+            restored,
+            deletedClientIDs: Set(restored.deletedClientIDs),
+            deletedTaskIDs: Set(restored.deletedTaskIDs),
+            deletedEntryIDs: Set(restored.deletedEntryIDs),
+            into: context
+        )
+        try context.save()
+
+        // Убираем только device snapshots синхронизации, не каталог резервных копий.
+        let snapshotsFolder = folderURL.appendingPathComponent(deviceSnapshotsFolderName, isDirectory: true)
+        if FileManager.default.fileExists(atPath: snapshotsFolder.path) {
+            let oldSnapshots = try FileManager.default.contentsOfDirectory(
+                at: snapshotsFolder,
+                includingPropertiesForKeys: nil
+            )
+            for url in oldSnapshots where url.lastPathComponent.hasPrefix(deviceSnapshotPrefix)
+                && url.pathExtension.lowercased() == "json" {
+                try FileManager.default.removeItem(at: url)
+            }
+        } else {
+            try FileManager.default.createDirectory(at: snapshotsFolder, withIntermediateDirectories: true)
+        }
+
+        let restoredDocument = try makeDocument(
+            from: context,
+            deletedClientIDs: Set(restored.deletedClientIDs),
+            deletedTaskIDs: Set(restored.deletedTaskIDs),
+            deletedEntryIDs: Set(restored.deletedEntryIDs)
+        )
+        let restoredData = try makeEncoder().encode(restoredDocument)
+        try coordinatedWrite(restoredData, to: snapshotsFolder.appendingPathComponent(deviceSnapshotName))
+        try coordinatedWrite(restoredData, to: folderURL.appendingPathComponent(fileName))
+
+        Self.clearPendingClientDeletions(Self.pendingClientDeletionIDs())
+        Self.clearPendingTaskDeletions(Self.pendingTaskDeletionIDs())
+        Self.clearPendingEntryDeletions(Self.pendingEntryDeletionIDs())
+
+        return SyncResult(
+            clientsCount: restoredDocument.clients.count,
+            tasksCount: restoredDocument.tasks.count,
+            entriesCount: restoredDocument.entries.count,
+            fileURL: folderURL.appendingPathComponent(fileName)
+        )
+    }
+
+    private static let backupTimestampFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyyMMdd-HHmmss-SSS"
+        return formatter
+    }()
+
+    private static func backupDate(from fileName: String) -> Date? {
+        let prefix = "backup-"
+        guard fileName.hasPrefix(prefix) else { return nil }
+        let remainder = String(fileName.dropFirst(prefix.count))
+        let timestamp = String(remainder.prefix(19))
+        return backupTimestampFormatter.date(from: timestamp)
+    }
+
+    private func ensureUbiquitousItemIsDownloaded(at url: URL) throws {
+        let values = try? url.resourceValues(forKeys: [
+            .isUbiquitousItemKey,
+            .ubiquitousItemDownloadingStatusKey
+        ])
+
+        guard values?.isUbiquitousItem == true,
+              values?.ubiquitousItemDownloadingStatus != .current else {
+            return
+        }
+
+        do {
+            try FileManager.default.startDownloadingUbiquitousItem(at: url)
+        } catch {
+            throw SyncServiceError.iCloudDownload(error.localizedDescription)
+        }
+
+        throw SyncServiceError.iCloudNotReady(url.lastPathComponent)
+    }
+
+    private func readDocument(at url: URL) throws -> SyncDocument {
+        let coordinator = NSFileCoordinator(filePresenter: nil)
+        var coordinationError: NSError?
+        var readError: Error?
+        var document: SyncDocument?
+
+        coordinator.coordinate(readingItemAt: url, options: [], error: &coordinationError) { coordinatedURL in
             do {
                 let data = try Data(contentsOf: coordinatedURL)
-
-                let remoteDocument = try makeDecoder().decode(
-                    SyncDocument.self,
-                    from: data
-                )
-
-                let pendingTaskDeletions =
-                    Self.pendingTaskDeletionIDs()
-
-                let deletedTaskIDs = Set(
-                    remoteDocument.deletedTaskIDs
-                ).union(pendingTaskDeletions)
-
-                let pendingEntryDeletions =
-                    Self.pendingEntryDeletionIDs()
-
-                let deletedEntryIDs = Set(
-                    remoteDocument.deletedEntryIDs
-                ).union(pendingEntryDeletions)
-
-                try merge(
-                    remoteDocument,
-                    deletedTaskIDs: deletedTaskIDs,
-                    deletedEntryIDs: deletedEntryIDs,
-                    into: context
-                )
-
-                let clientsBefore = try context.fetch(
-                    FetchDescriptor<Client>()
-                ).count
-
-                let tasksBefore = try context.fetch(
-                    FetchDescriptor<WorkTask>()
-                ).count
-
-                let entriesBefore = try context.fetch(
-                    FetchDescriptor<TimeEntry>()
-                ).count
-
-                print("")
-                print("========== SYNC DIAGNOSTICS ==========")
-                print("До очистки:")
-                print("Клиентов: \(clientsBefore)")
-                print("Проектов: \(tasksBefore)")
-                print("Записей: \(entriesBefore)")
-
-                try removeDuplicates(in: context)
-                try context.save()
-
-                let clientsAfter = try context.fetch(
-                    FetchDescriptor<Client>()
-                ).count
-
-                let tasksAfter = try context.fetch(
-                    FetchDescriptor<WorkTask>()
-                ).count
-
-                let entriesAfter = try context.fetch(
-                    FetchDescriptor<TimeEntry>()
-                ).count
-
-                print("")
-                print("После очистки и сохранения:")
-                print("Клиентов: \(clientsAfter)")
-                print("Проектов: \(tasksAfter)")
-                print("Записей: \(entriesAfter)")
-
-                print("")
-                print("Удалено:")
-                print("Клиентов: \(clientsBefore - clientsAfter)")
-                print("Проектов: \(tasksBefore - tasksAfter)")
-                print("Записей: \(entriesBefore - entriesAfter)")
-                print("======================================")
-                print("")
-
-                // Дедупликация могла добавить новые UUID
-                // в очередь удалений. Забираем её после очистки.
-
-                let allPendingEntryDeletions =
-                    Self.pendingEntryDeletionIDs()
-
-                let allDeletedEntryIDs = deletedEntryIDs.union(
-                    allPendingEntryDeletions
-                )
-
-                let mergedDocument = try makeDocument(
-                    from: context,
-                    deletedTaskIDs: deletedTaskIDs,
-                    deletedEntryIDs: allDeletedEntryIDs
-                )
-
-                let mergedData = try makeEncoder().encode(
-                    mergedDocument
-                )
-
-                try mergedData.write(
-                    to: coordinatedURL,
-                    options: .atomic
-                )
-
-                // Локальные очереди очищаются только после
-                // успешной записи общего файла.
-                // Tombstone остаётся в JSON постоянно.
-
-                Self.clearPendingTaskDeletions(
-                    pendingTaskDeletions
-                )
-
-                Self.clearPendingEntryDeletions(
-                    allPendingEntryDeletions
-                )
-
-                result = SyncResult(
-                    clientsCount: mergedDocument.clients.count,
-                    tasksCount: mergedDocument.tasks.count,
-                    entriesCount: mergedDocument.entries.count,
-                    fileURL: coordinatedURL
-                )
-
+                guard !data.isEmpty else {
+                    throw SyncServiceError.invalidSyncFile
+                }
+                document = try makeDecoder().decode(SyncDocument.self, from: data)
             } catch {
-                operationError = error
+                readError = error
             }
         }
 
         if let coordinationError {
-            throw SyncServiceError.coordination(
-                coordinationError.localizedDescription
-            )
+            throw SyncServiceError.coordination(coordinationError.localizedDescription)
+        }
+        if let readError { throw readError }
+        guard let document else { throw SyncServiceError.invalidSyncFile }
+        return document
+    }
+
+    private func coordinatedWrite(_ data: Data, to url: URL) throws {
+        let coordinator = NSFileCoordinator(filePresenter: nil)
+        var coordinationError: NSError?
+        var writeError: Error?
+
+        coordinator.coordinate(writingItemAt: url, options: .forReplacing, error: &coordinationError) { coordinatedURL in
+            do {
+                try data.write(to: coordinatedURL, options: .atomic)
+            } catch {
+                writeError = error
+            }
         }
 
-        if let operationError {
-            throw operationError
+        if let coordinationError {
+            throw SyncServiceError.coordination(coordinationError.localizedDescription)
+        }
+        if let writeError { throw writeError }
+    }
+
+    private static func combine(_ documents: [SyncDocument]) -> SyncDocument {
+        var clients: [UUID: SyncClient] = [:]
+        var tasks: [UUID: SyncTask] = [:]
+        var entries: [UUID: SyncEntry] = [:]
+        var deletedClients = Set<UUID>()
+        var deletedTasks = Set<UUID>()
+        var deletedEntries = Set<UUID>()
+
+        for document in documents {
+            deletedClients.formUnion(document.deletedClientIDs)
+            deletedTasks.formUnion(document.deletedTaskIDs)
+            deletedEntries.formUnion(document.deletedEntryIDs)
+
+            for client in document.clients {
+                if let existing = clients[client.id] {
+                    var selected = existing.updatedAt >= client.updatedAt ? existing : client
+                    let existingColorDate = existing.colorUpdatedAt ?? .distantPast
+                    let candidateColorDate = client.colorUpdatedAt ?? .distantPast
+                    let colorSource = candidateColorDate > existingColorDate ? client : existing
+                    selected.colorHex = colorSource.colorHex
+                    selected.colorUpdatedAt = colorSource.colorUpdatedAt
+                    clients[client.id] = selected
+                } else {
+                    clients[client.id] = client
+                }
+            }
+            for task in document.tasks {
+                if let existing = tasks[task.id], existing.updatedAt >= task.updatedAt { continue }
+                tasks[task.id] = task
+            }
+            for entry in document.entries {
+                if let existing = entries[entry.id], existing.updatedAt >= entry.updatedAt { continue }
+                entries[entry.id] = entry
+            }
         }
 
-        guard let result else {
-            throw SyncServiceError.unknown
+        // Удаление клиента распространяется на его проекты и записи,
+        // даже если один из старых снимков ещё не содержит дочерние tombstones.
+        for task in tasks.values {
+            if let clientID = task.clientID, deletedClients.contains(clientID) {
+                deletedTasks.insert(task.id)
+            }
+        }
+        for entry in entries.values {
+            if let taskID = entry.taskID, deletedTasks.contains(taskID) {
+                deletedEntries.insert(entry.id)
+            }
         }
 
-        return result
+        for id in deletedClients { clients.removeValue(forKey: id) }
+        for id in deletedTasks { tasks.removeValue(forKey: id) }
+        for id in deletedEntries { entries.removeValue(forKey: id) }
+
+        return SyncDocument(
+            clients: Array(clients.values),
+            tasks: Array(tasks.values),
+            entries: Array(entries.values),
+            deletedClientIDs: Array(deletedClients),
+            deletedTaskIDs: Array(deletedTasks),
+            deletedEntryIDs: Array(deletedEntries)
+        )
     }
 
     // MARK: - Объединение данных
 
     private func merge(
         _ document: SyncDocument,
+        deletedClientIDs: Set<UUID>,
         deletedTaskIDs: Set<UUID>,
         deletedEntryIDs: Set<UUID>,
         into context: ModelContext
@@ -322,7 +624,14 @@ final class SyncService {
             }
         }
 
-        // 1. Удаляем проекты, отмеченные как удалённые.
+        // 1. Удаляем клиентов и связанные с ними данные по tombstone.
+        for client in localClients {
+            if let id = client.id, deletedClientIDs.contains(id) {
+                context.delete(client)
+            }
+        }
+
+        // 2. Удаляем проекты, отмеченные как удалённые.
 
         for task in localTasks {
             if let id = task.id,
@@ -351,7 +660,7 @@ final class SyncService {
 
         // 3. Клиенты.
 
-        for remote in document.clients {
+        for remote in document.clients where !deletedClientIDs.contains(remote.id) {
             if let local = clientsByID[remote.id] {
 
                 let localDate = local.updatedAt ?? local.createdAt
@@ -359,23 +668,17 @@ final class SyncService {
                 if remote.updatedAt > localDate {
                     local.name = remote.name
                     local.hourlyRate = remote.hourlyRate
+                    local.currencySuffix = remote.currencySuffix ?? "₽"
                     local.createdAt = remote.createdAt
                     local.updatedAt = remote.updatedAt
                 }
 
-                if let remoteColor = remote.colorHex {
-                    let localColorDate = local.colorUpdatedAt
-                        ?? .distantPast
+                let localColorDate = local.colorUpdatedAt ?? .distantPast
+                let remoteColorDate = remote.colorUpdatedAt ?? remote.updatedAt
 
-                    let remoteColorDate = remote.colorUpdatedAt
-                        ?? remote.updatedAt
-
-                    if local.colorHex == nil ||
-                        remoteColorDate > localColorDate {
-
-                        local.colorHex = remoteColor
-                        local.colorUpdatedAt = remoteColorDate
-                    }
+                if remoteColorDate > localColorDate {
+                    local.colorHex = remote.colorHex
+                    local.colorUpdatedAt = remoteColorDate
                 }
 
             } else {
@@ -384,6 +687,7 @@ final class SyncService {
                     name: remote.name,
                     hourlyRate: remote.hourlyRate
                 )
+                client.currencySuffix = remote.currencySuffix ?? "₽"
 
                 client.id = remote.id
                 client.createdAt = remote.createdAt
@@ -399,7 +703,8 @@ final class SyncService {
         // 4. Проекты.
 
         for remote in document.tasks
-        where !deletedTaskIDs.contains(remote.id) {
+        where !deletedTaskIDs.contains(remote.id)
+        && (remote.clientID.map { !deletedClientIDs.contains($0) } ?? true) {
 
             let remoteClient = remote.clientID.flatMap {
                 clientsByID[$0]
@@ -407,16 +712,16 @@ final class SyncService {
 
             if let local = tasksByID[remote.id] {
 
-                local.client = remoteClient
-
                 let localDate = local.updatedAt ?? local.createdAt
 
                 guard remote.updatedAt > localDate else {
                     continue
                 }
 
+                local.client = remoteClient
                 local.name = remote.name
                 local.hourlyRate = remote.hourlyRate
+                local.isRateOverridden = remote.isRateOverridden ?? (abs(remote.hourlyRate - (remoteClient?.hourlyRate ?? remote.hourlyRate)) > 0.0001)
                 local.createdAt = remote.createdAt
                 local.updatedAt = remote.updatedAt
                 local.isPaid = remote.isPaid
@@ -433,6 +738,7 @@ final class SyncService {
                 task.id = remote.id
                 task.createdAt = remote.createdAt
                 task.updatedAt = remote.updatedAt
+                task.isRateOverridden = remote.isRateOverridden ?? (abs(remote.hourlyRate - (remoteClient?.hourlyRate ?? remote.hourlyRate)) > 0.0001)
                 task.isPaid = remote.isPaid
                 task.paidAt = remote.paidAt
 
@@ -455,19 +761,19 @@ final class SyncService {
 
             if let local = entriesByID[remote.id] {
 
-                local.task = remoteTask
-
                 let localDate = local.updatedAt ?? local.endDate
 
                 guard remote.updatedAt > localDate else {
                     continue
                 }
 
+                local.task = remoteTask
                 local.startDate = remote.startDate
                 local.endDate = remote.endDate
                 local.taskName = remote.taskName
                 local.clientName = remote.clientName
                 local.hourlyRate = remote.hourlyRate
+                local.isRateOverridden = remote.isRateOverridden ?? (abs(remote.hourlyRate - (remoteTask?.hourlyRate ?? remote.hourlyRate)) > 0.0001)
                 local.note = remote.note
                 local.updatedAt = remote.updatedAt
 
@@ -485,161 +791,10 @@ final class SyncService {
                 entry.id = remote.id
                 entry.updatedAt = remote.updatedAt
                 entry.task = remoteTask
+                entry.isRateOverridden = remote.isRateOverridden ?? (abs(remote.hourlyRate - (remoteTask?.hourlyRate ?? remote.hourlyRate)) > 0.0001)
 
                 context.insert(entry)
                 entriesByID[remote.id] = entry
-            }
-        }
-    }
-
-    // MARK: - Очистка дубликатов
-
-    private func removeDuplicates(
-        in context: ModelContext
-    ) throws {
-
-        let clients = try context.fetch(
-            FetchDescriptor<Client>()
-        )
-
-        let tasks = try context.fetch(
-            FetchDescriptor<WorkTask>()
-        )
-
-        let entries = try context.fetch(
-            FetchDescriptor<TimeEntry>()
-        )
-
-        func normalized(_ value: String) -> String {
-            value
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-                .lowercased()
-        }
-
-        func dateKey(_ date: Date) -> Int64 {
-            Int64(date.timeIntervalSince1970.rounded(.down))
-        }
-
-        func rateKey(_ rate: Double) -> String {
-            String(rate.bitPattern, radix: 16)
-        }
-
-        // 1. Объединяем клиентов.
-
-        let clientGroups = Dictionary(
-            grouping: clients
-        ) { client in
-            [
-                normalized(client.name),
-                String(dateKey(client.createdAt)),
-                rateKey(client.hourlyRate)
-            ].joined(separator: "|")
-        }
-
-        for (_, group) in clientGroups {
-            let sorted = group.sorted {
-                ($0.updatedAt ?? $0.createdAt) >
-                ($1.updatedAt ?? $1.createdAt)
-            }
-
-            guard let keeper = sorted.first else {
-                continue
-            }
-
-            for duplicate in sorted.dropFirst() {
-
-                let keeperColorDate = keeper.colorUpdatedAt
-                    ?? .distantPast
-
-                let duplicateColorDate = duplicate.colorUpdatedAt
-                    ?? .distantPast
-
-                if keeper.colorHex == nil ||
-                    (duplicate.colorHex != nil &&
-                     duplicateColorDate > keeperColorDate) {
-
-                    keeper.colorHex = duplicate.colorHex
-                    keeper.colorUpdatedAt = duplicate.colorUpdatedAt
-                }
-
-                for task in tasks where task.client === duplicate {
-                    task.client = keeper
-                }
-
-                context.delete(duplicate)
-            }
-        }
-
-        // 2. Объединяем проекты.
-
-        func taskKey(_ task: WorkTask) -> String {
-            let clientID = task.client?.id?.uuidString ?? ""
-            let clientName = normalized(task.client?.name ?? "")
-
-            return [
-                normalized(task.name),
-                clientID,
-                clientName,
-                String(dateKey(task.createdAt))
-            ].joined(separator: "|")
-        }
-
-        let taskGroups = Dictionary(
-            grouping: tasks,
-            by: taskKey
-        )
-
-        for (_, group) in taskGroups {
-            let sorted = group.sorted {
-                ($0.updatedAt ?? $0.createdAt) >
-                ($1.updatedAt ?? $1.createdAt)
-            }
-
-            guard let keeper = sorted.first else {
-                continue
-            }
-
-            for duplicate in sorted.dropFirst() {
-                for entry in entries where entry.task === duplicate {
-                    entry.task = keeper
-                }
-
-                context.delete(duplicate)
-            }
-        }
-
-        // 3. Объединяем записи времени.
-        // Удаление дубля также регистрируем в tombstones,
-        // иначе старая копия может вернуться из другого устройства.
-
-        func entryKey(_ entry: TimeEntry) -> String {
-            [
-                String(dateKey(entry.startDate)),
-                String(dateKey(entry.endDate)),
-                normalized(entry.taskName),
-                normalized(entry.clientName),
-                rateKey(entry.hourlyRate),
-                normalized(entry.note)
-            ].joined(separator: "|")
-        }
-
-        let entryGroups = Dictionary(
-            grouping: entries,
-            by: entryKey
-        )
-
-        for (_, group) in entryGroups {
-            let sorted = group.sorted {
-                ($0.updatedAt ?? $0.endDate) >
-                ($1.updatedAt ?? $1.endDate)
-            }
-
-            for duplicate in sorted.dropFirst() {
-                if let id = duplicate.id {
-                    Self.recordEntryDeletion(id)
-                }
-
-                context.delete(duplicate)
             }
         }
     }
@@ -648,6 +803,7 @@ final class SyncService {
 
     private func makeDocument(
         from context: ModelContext,
+        deletedClientIDs: Set<UUID>,
         deletedTaskIDs: Set<UUID>,
         deletedEntryIDs: Set<UUID>
     ) throws -> SyncDocument {
@@ -665,17 +821,33 @@ final class SyncService {
         )
 
         let activeEntries = entries.filter { entry in
-            guard let id = entry.id else {
-                return true
+            if let id = entry.id, deletedEntryIDs.contains(id) {
+                return false
             }
+            if let taskID = entry.task?.id, deletedTaskIDs.contains(taskID) {
+                return false
+            }
+            if let clientID = entry.task?.client?.id, deletedClientIDs.contains(clientID) {
+                return false
+            }
+            return true
+        }
 
-            return !deletedEntryIDs.contains(id)
+        let activeClients = clients.filter { client in
+            guard let id = client.id else { return true }
+            return !deletedClientIDs.contains(id)
+        }
+        let activeTasks = tasks.filter { task in
+            guard let id = task.id else { return true }
+            return !deletedTaskIDs.contains(id)
+                && (task.client?.id.map { !deletedClientIDs.contains($0) } ?? true)
         }
 
         return SyncDocument(
-            clients: clients.map { SyncClient($0) },
-            tasks: tasks.map { SyncTask($0) },
+            clients: activeClients.map { SyncClient($0) },
+            tasks: activeTasks.map { SyncTask($0) },
             entries: activeEntries.map { SyncEntry($0) },
+            deletedClientIDs: Array(deletedClientIDs),
             deletedTaskIDs: Array(deletedTaskIDs),
             deletedEntryIDs: Array(deletedEntryIDs)
         )
@@ -710,6 +882,7 @@ private struct SyncDocument: Codable {
     var clients: [SyncClient]
     var tasks: [SyncTask]
     var entries: [SyncEntry]
+    var deletedClientIDs: [UUID]
     var deletedTaskIDs: [UUID]
     var deletedEntryIDs: [UUID]
 
@@ -717,12 +890,14 @@ private struct SyncDocument: Codable {
         clients: [SyncClient] = [],
         tasks: [SyncTask] = [],
         entries: [SyncEntry] = [],
+        deletedClientIDs: [UUID] = [],
         deletedTaskIDs: [UUID] = [],
         deletedEntryIDs: [UUID] = []
     ) {
         self.clients = clients
         self.tasks = tasks
         self.entries = entries
+        self.deletedClientIDs = deletedClientIDs
         self.deletedTaskIDs = deletedTaskIDs
         self.deletedEntryIDs = deletedEntryIDs
     }
@@ -731,6 +906,7 @@ private struct SyncDocument: Codable {
         case clients
         case tasks
         case entries
+        case deletedClientIDs
         case deletedTaskIDs
         case deletedEntryIDs
     }
@@ -755,6 +931,11 @@ private struct SyncDocument: Codable {
             forKey: .entries
         ) ?? []
 
+        deletedClientIDs = try container.decodeIfPresent(
+            [UUID].self,
+            forKey: .deletedClientIDs
+        ) ?? []
+
         deletedTaskIDs = try container.decodeIfPresent(
             [UUID].self,
             forKey: .deletedTaskIDs
@@ -774,10 +955,11 @@ private struct SyncClient: Codable {
     let id: UUID
     let name: String
     let hourlyRate: Double
+    let currencySuffix: String?
     let createdAt: Date
     let updatedAt: Date
-    let colorHex: String?
-    let colorUpdatedAt: Date?
+    var colorHex: String?
+    var colorUpdatedAt: Date?
 
     init(_ client: Client) {
         let id = client.id ?? UUID()
@@ -789,6 +971,7 @@ private struct SyncClient: Codable {
         self.id = id
         self.name = client.name
         self.hourlyRate = client.hourlyRate
+        self.currencySuffix = client.currencySuffix
         self.createdAt = client.createdAt
         self.updatedAt = updatedAt
         self.colorHex = client.colorHex
@@ -803,6 +986,7 @@ private struct SyncTask: Codable {
     let id: UUID
     let name: String
     let hourlyRate: Double
+    let isRateOverridden: Bool?
     let createdAt: Date
     let updatedAt: Date
     let clientID: UUID?
@@ -819,6 +1003,7 @@ private struct SyncTask: Codable {
         self.id = id
         self.name = task.name
         self.hourlyRate = task.hourlyRate
+        self.isRateOverridden = task.isRateOverridden
         self.createdAt = task.createdAt
         self.updatedAt = updatedAt
         self.clientID = task.client?.id
@@ -837,6 +1022,7 @@ private struct SyncEntry: Codable {
     let taskName: String
     let clientName: String
     let hourlyRate: Double
+    let isRateOverridden: Bool?
     let note: String
     let updatedAt: Date
     let taskID: UUID?
@@ -854,6 +1040,7 @@ private struct SyncEntry: Codable {
         self.taskName = entry.taskName
         self.clientName = entry.clientName
         self.hourlyRate = entry.hourlyRate
+        self.isRateOverridden = entry.isRateOverridden
         self.note = entry.note
         self.updatedAt = updatedAt
         self.taskID = entry.task?.id
@@ -865,12 +1052,24 @@ private struct SyncEntry: Codable {
 enum SyncServiceError: LocalizedError {
 
     case coordination(String)
+    case iCloudDownload(String)
+    case iCloudNotReady(String)
+    case invalidSyncFile
     case unknown
 
     var errorDescription: String? {
         switch self {
         case .coordination(let message):
             return "Ошибка доступа к файлу синхронизации: \(message)"
+
+        case .iCloudDownload(let message):
+            return "Не удалось загрузить файл из iCloud: \(message)"
+
+        case .iCloudNotReady(let fileName):
+            return "Файл «\(fileName)» ещё загружается из iCloud. Подожди завершения загрузки и повтори синхронизацию. Локальные данные не перезаписаны."
+
+        case .invalidSyncFile:
+            return "Файл синхронизации пустой или повреждён. Он не был перезаписан, чтобы не потерять данные."
 
         case .unknown:
             return "Не удалось завершить синхронизацию."

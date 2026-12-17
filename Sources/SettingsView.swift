@@ -3,14 +3,41 @@ import AppKit
 
 struct SettingsView: View {
 
+@Environment(\.dismiss) private var dismiss
+
 @ObservedObject
 private var settings = AppSettings.shared
 
 var body: some View {
 
-    Form {
+    VStack(spacing: 0) {
+        HStack {
+            Text("Настройки")
+                .font(.title2.weight(.semibold))
+            Spacer()
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 28, height: 28)
+            }
+            .buttonStyle(.plain)
+            .help("Закрыть")
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 16)
+
+        Form {
 
         Section("Общие") {
+
+            Picker("Тема оформления", selection: $settings.theme) {
+                ForEach(AppTheme.allCases) { theme in
+                    Text(theme.title).tag(theme)
+                }
+            }
 
             Toggle(
                 "Показывать таймер в меню",
@@ -23,26 +50,6 @@ var body: some View {
             )
         }
 
-        Section("Ставка") {
-
-            HStack {
-
-                Text("Ставка по умолчанию")
-
-                Spacer()
-
-                TextField(
-                    "0",
-                    value: $settings.defaultHourlyRate,
-                    format: .number
-                )
-                .multilineTextAlignment(.trailing)
-                .frame(width: 100)
-
-                Text("₽/ч")
-                    .foregroundStyle(.secondary)
-            }
-        }
 
         Section("Горячая клавиша") {
 
@@ -63,11 +70,6 @@ var body: some View {
                     .foregroundStyle(.secondary)
             }
 
-            Text(
-                "Работает глобально, даже когда приложение находится в фоне."
-            )
-            .font(.caption)
-            .foregroundStyle(.secondary)
         }
 
         Section("О приложении") {
@@ -98,13 +100,14 @@ var body: some View {
             }
         }
     }
-    .formStyle(.grouped)
-    .padding()
+        .formStyle(.grouped)
+        .padding()
+    }
     .frame(
         minWidth: 500,
-        minHeight: 420
+        minHeight: 460
     )
-}
+    }
 
 private func openBoosty() {
 

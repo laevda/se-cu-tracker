@@ -9,7 +9,7 @@ enum AppContainer {
         do {
 
             let schema = Schema(
-                versionedSchema: SchemaV3.self
+                versionedSchema: SchemaV5.self
             )
 
             return try ModelContainer(

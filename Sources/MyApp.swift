@@ -6,6 +6,7 @@ import AppKit
 struct MyApp: App {
 
 @StateObject private var timerService: TimerService
+@StateObject private var appSettings = AppSettings.shared
 private let hotKeyService: HotKeyService
 
 init() {
@@ -30,6 +31,7 @@ var body: some Scene {
             minWidth: 900,
             minHeight: 600
         )
+        .preferredColorScheme(appSettings.theme.colorScheme)
         .task {
             hotKeyService.start()
         }
@@ -46,6 +48,7 @@ var body: some Scene {
         .modelContainer(
             AppContainer.shared
         )
+        .preferredColorScheme(appSettings.theme.colorScheme)
 
     } label: {
 
@@ -89,6 +92,7 @@ var body: some View {
             .monospacedDigit()
         }
     }
+    .foregroundStyle(.primary)
 }
 
 private func formattedTime(
@@ -293,21 +297,13 @@ private func taskView(
         HStack {
 
             Text(
-                task.hourlyRate.formatted(
-                    .currency(
-                        code: "RUB"
-                    )
-                )
+                MoneyFormatting.format(task.hourlyRate, suffix: task.client?.currencySuffix ?? "₽")
             )
 
             Text("•")
 
             Text(
-                currentCost.formatted(
-                    .currency(
-                        code: "RUB"
-                    )
-                )
+                MoneyFormatting.format(currentCost, suffix: task.client?.currencySuffix ?? "₽")
             )
         }
         .font(.caption)

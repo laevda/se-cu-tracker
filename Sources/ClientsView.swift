@@ -37,7 +37,7 @@ struct ClientsView: View {
             minWidth: 650,
             minHeight: 500
         )
-        .sheet(isPresented: $showingNewClient) {
+                .sheet(isPresented: $showingNewClient) {
 
             ClientEditorView(
                 title: "Новый клиент"
@@ -115,10 +115,16 @@ struct ClientsView: View {
             }
             .buttonStyle(.borderedProminent)
 
-            Button("Готово") {
+            Button {
                 dismiss()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 28, height: 28)
             }
-            .keyboardShortcut(.escape)
+            .buttonStyle(.plain)
+            .help("Закрыть")
         }
         .padding(20)
     }
@@ -187,9 +193,7 @@ struct ClientsView: View {
                     Text("•")
 
                     Text(
-                        client.hourlyRate.formatted(
-                            .currency(code: "RUB")
-                        ) + " / час"
+                        MoneyFormatting.format(client.hourlyRate, suffix: client.currencySuffix) + " / час"
                     )
                 }
                 .font(.caption)
@@ -206,9 +210,7 @@ struct ClientsView: View {
                     .foregroundStyle(.secondary)
 
                 Text(
-                    client.hourlyRate.formatted(
-                        .currency(code: "RUB")
-                    )
+                    MoneyFormatting.format(client.hourlyRate, suffix: client.currencySuffix)
                 )
                 .font(.headline)
             }
@@ -306,6 +308,28 @@ struct ClientsView: View {
         _ client: Client
     ) {
 
+        if client.id == nil { client.id = UUID() }
+        var taskIDs: [UUID] = []
+        var entryIDs: [UUID] = []
+
+        for task in client.tasks {
+            if task.id == nil { task.id = UUID() }
+            if let id = task.id { taskIDs.append(id) }
+
+            for entry in task.entries {
+                if entry.id == nil { entry.id = UUID() }
+                if let id = entry.id { entryIDs.append(id) }
+            }
+        }
+
+        if let clientID = client.id {
+            SyncService.recordClientDeletion(
+                clientID,
+                taskIDs: taskIDs,
+                entryIDs: entryIDs
+            )
+        }
+
         modelContext.delete(client)
 
         try? modelContext.save()
@@ -364,6 +388,9 @@ struct ClientEditorView: View {
     @Environment(\.modelContext)
     private var modelContext
 
+    @Query(sort: \TimeEntry.startDate)
+    private var allEntries: [TimeEntry]
+
     let title: String
     let client: Client?
 
@@ -371,6 +398,8 @@ struct ClientEditorView: View {
 
     @State private var name: String
     @State private var rate: String
+    @State private var currencyChoice: String
+    @State private var customCurrencySuffix: String
     @State private var clientColor: Color
     @State private var showingColorPalette = false
 
@@ -404,8 +433,13 @@ struct ClientEditorView: View {
             ClientColorStore.shared.color(for: $0)
         } ?? Color.blue
 
+        let existingSuffix = client?.currencySuffix ?? "₽"
+        let presets = ["₽", "$", "€", "£", "¥", "₸", "₴", "₺", "Другая…"]
+        let isPreset = presets.dropLast().contains(existingSuffix)
         _name = State(initialValue: initialName)
         _rate = State(initialValue: initialRate)
+        _currencyChoice = State(initialValue: isPreset ? existingSuffix : "Другая…")
+        _customCurrencySuffix = State(initialValue: isPreset ? "" : existingSuffix)
         _clientColor = State(initialValue: initialColor)
     }
 
@@ -416,10 +450,23 @@ struct ClientEditorView: View {
             spacing: 0
         ) {
 
-            Text(title)
-                .font(.title2)
-                .bold()
-                .padding(.bottom, 24)
+            HStack {
+                Text(title)
+                    .font(.title2)
+                    .bold()
+                Spacer()
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 28, height: 28)
+                }
+                .buttonStyle(.plain)
+                .help("Закрыть")
+            }
+            .padding(.bottom, 24)
 
             // MARK: Name
 
@@ -459,8 +506,28 @@ struct ClientEditorView: View {
                     )
                     .textFieldStyle(.roundedBorder)
 
-                    Text("₽ / час")
+                    Text("\(resolvedCurrencySuffix) / час")
                         .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.bottom, 14)
+
+            VStack(alignment: .leading, spacing: 7) {
+                Text("Валюта клиента")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Picker("Валюта", selection: $currencyChoice) {
+                    ForEach(["₽", "$", "€", "£", "¥", "₸", "₴", "₺", "Другая…"], id: \.self) { item in
+                        Text(item).tag(item)
+                    }
+                }
+                .pickerStyle(.menu)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                if currencyChoice == "Другая…" {
+                    TextField("Своя приписка, например USD или баллов", text: $customCurrencySuffix)
+                        .textFieldStyle(.roundedBorder)
                 }
             }
             .padding(.bottom, 18)
@@ -569,8 +636,20 @@ struct ClientEditorView: View {
         .padding(24)
         .frame(
             width: 460,
-            height: 350
+            height: editorHeight
         )
+            }
+
+    private var editorHeight: CGFloat {
+        let hasTasks = !(client?.tasks.isEmpty ?? true)
+        let baseHeight: CGFloat = hasTasks ? 470 : 430
+        return baseHeight + (currencyChoice == "Другая…" ? 48 : 0)
+    }
+
+    private var resolvedCurrencySuffix: String {
+        currencyChoice == "Другая…"
+            ? customCurrencySuffix.trimmingCharacters(in: .whitespacesAndNewlines)
+            : currencyChoice
     }
 
     // MARK: - Save
@@ -600,8 +679,27 @@ struct ClientEditorView: View {
 
         if let client {
 
+            let previousClientName = client.name
+            let rateChanged = abs(client.hourlyRate - finalRate) > 0.0001
             client.name = cleanName
             client.hourlyRate = finalRate
+            client.currencySuffix = resolvedCurrencySuffix.isEmpty ? "₽" : resolvedCurrencySuffix
+
+            if rateChanged {
+                let now = Date()
+                for task in client.tasks where !task.isRateOverridden {
+                    task.hourlyRate = finalRate
+                    task.updatedAt = now
+                    for entry in allEntries where !entry.isRateOverridden {
+                        let belongsToTask = entry.task?.persistentModelID == task.persistentModelID
+                            || (entry.taskName == task.name && (entry.clientName == previousClientName || entry.clientName == client.name))
+                        if belongsToTask {
+                            entry.hourlyRate = finalRate
+                            entry.updatedAt = now
+                        }
+                    }
+                }
+            }
 
             ClientColorStore.shared.save(
                 clientColor,
@@ -616,6 +714,7 @@ struct ClientEditorView: View {
                 name: cleanName,
                 hourlyRate: finalRate
             )
+            newClient.currencySuffix = resolvedCurrencySuffix.isEmpty ? "₽" : resolvedCurrencySuffix
 
             modelContext.insert(newClient)
 
@@ -645,10 +744,15 @@ struct ClientColorPalette: View {
     @Environment(\.dismiss)
     private var dismiss
 
-    @State private var customColor: Color
+    @State private var hue: Double
+    @State private var saturation: Double
+    @State private var brightness: Double
+
+    private var customColor: Color {
+        Color(hue: hue, saturation: saturation, brightness: brightness)
+    }
 
     private let colors: [Color] = [
-
         Color(red: 0.95, green: 0.25, blue: 0.25),
         Color(red: 0.95, green: 0.48, blue: 0.20),
         Color(red: 0.95, green: 0.70, blue: 0.15),
@@ -665,92 +769,173 @@ struct ClientColorPalette: View {
         Color(red: 0.95, green: 0.95, blue: 0.95)
     ]
 
-    init(selectedColor: Binding<Color>) {
+    private let hueColors: [Color] = [
+        .red, .orange, .yellow, .green, .mint, .cyan,
+        .blue, .indigo, .purple, .pink, .red
+    ]
 
+    init(selectedColor: Binding<Color>) {
         self._selectedColor = selectedColor
 
-        _customColor = State(
-            initialValue: selectedColor.wrappedValue
+        let sourceColor = NSColor(selectedColor.wrappedValue)
+            .usingColorSpace(.deviceRGB) ?? .systemBlue
+        var hueValue: CGFloat = 0
+        var saturationValue: CGFloat = 0
+        var brightnessValue: CGFloat = 0
+        var alphaValue: CGFloat = 0
+        sourceColor.getHue(
+            &hueValue,
+            saturation: &saturationValue,
+            brightness: &brightnessValue,
+            alpha: &alphaValue
         )
+
+        _hue = State(initialValue: Double(hueValue))
+        _saturation = State(initialValue: Double(saturationValue))
+        _brightness = State(initialValue: Double(brightnessValue))
+    }
+
+    private func updateComponents(from color: Color) {
+        let source = NSColor(color).usingColorSpace(.deviceRGB) ?? .systemBlue
+        var h: CGFloat = 0
+        var s: CGFloat = 0
+        var b: CGFloat = 0
+        var a: CGFloat = 0
+        source.getHue(&h, saturation: &s, brightness: &b, alpha: &a)
+        hue = Double(h)
+        saturation = Double(s)
+        brightness = Double(b)
+    }
+
+    private func updateCustomColor() {
+        selectedColor = customColor
     }
 
     var body: some View {
-
-        VStack(
-            alignment: .leading,
-            spacing: 14
-        ) {
-
+        VStack(alignment: .leading, spacing: 14) {
             Text("Цвет")
                 .font(.headline)
 
             LazyVGrid(
-                columns: Array(
-                    repeating: GridItem(
-                        .fixed(30),
-                        spacing: 10
-                    ),
-                    count: 7
-                ),
+                columns: Array(repeating: GridItem(.fixed(30), spacing: 10), count: 7),
                 spacing: 10
             ) {
-
-                ForEach(
-                    Array(colors.enumerated()),
-                    id: \.offset
-                ) { _, color in
-
+                ForEach(Array(colors.enumerated()), id: \.offset) { _, color in
                     Button {
-
                         selectedColor = color
-                        customColor = color
+                        updateComponents(from: color)
                         dismiss()
-
                     } label: {
-
                         Circle()
                             .fill(color)
-                            .frame(
-                                width: 30,
-                                height: 30
-                            )
+                            .frame(width: 30, height: 30)
                             .overlay {
-
-                                Circle()
-                                    .stroke(
-                                        selectedColor.toHex() == color.toHex()
-                                        ? Color.primary
-                                        : Color.clear,
-                                        lineWidth: 2
-                                    )
+                                Circle().stroke(
+                                    selectedColor.toHex() == color.toHex() ? Color.primary : Color.clear,
+                                    lineWidth: 2
+                                )
                             }
                             .overlay {
-
-                                Circle()
-                                    .stroke(
-                                        Color.primary.opacity(0.12),
-                                        lineWidth: 1
-                                    )
+                                Circle().stroke(Color.primary.opacity(0.12), lineWidth: 1)
                             }
                     }
                     .buttonStyle(.plain)
                 }
             }
 
-            Divider()
-                .padding(.vertical, 2)
+            Divider().padding(.vertical, 1)
 
-            ColorPicker(
-                "Свой цвет",
-                selection: $customColor,
-                supportsOpacity: false
-            )
-            .onChange(of: customColor) {
-                selectedColor = customColor
+            HStack(spacing: 8) {
+                Text("Палитра оттенков")
+                    .font(.subheadline.weight(.medium))
+                Spacer()
+                RoundedRectangle(cornerRadius: 5)
+                    .fill(customColor)
+                    .frame(width: 34, height: 22)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 5)
+                            .stroke(Color.primary.opacity(0.14), lineWidth: 1)
+                    }
             }
+
+            // Two-dimensional color field: horizontal axis controls saturation,
+            // vertical axis controls brightness. No sliders or separate panels.
+            GeometryReader { geometry in
+                let size = geometry.size
+                ZStack {
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(Color(hue: hue, saturation: 1, brightness: 1))
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(LinearGradient(
+                            colors: [.white, .clear],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        ))
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(LinearGradient(
+                            colors: [.clear, .black],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ))
+                    Circle()
+                        .fill(Color.clear)
+                        .frame(width: 18, height: 18)
+                        .overlay(Circle().stroke(.white, lineWidth: 2))
+                        .overlay(Circle().stroke(.black.opacity(0.65), lineWidth: 1))
+                        .position(
+                            x: max(9, min(size.width - 9, CGFloat(saturation) * size.width)),
+                            y: max(9, min(size.height - 9, CGFloat(1 - brightness) * size.height))
+                        )
+                        .allowsHitTesting(false)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            saturation = min(1, max(0, value.location.x / max(1, size.width)))
+                            brightness = 1 - min(1, max(0, value.location.y / max(1, size.height)))
+                            updateCustomColor()
+                        }
+                )
+            }
+            .frame(height: 142)
+
+            // Compact hue spectrum used to change the base color of the field.
+            GeometryReader { geometry in
+                let width = geometry.size.width
+                ZStack(alignment: .leading) {
+                    Capsule().fill(LinearGradient(
+                        colors: hueColors,
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    ))
+                    Capsule()
+                        .stroke(Color.primary.opacity(0.16), lineWidth: 1)
+                    Circle()
+                        .fill(Color.clear)
+                        .frame(width: 17, height: 17)
+                        .overlay(Circle().stroke(.white, lineWidth: 2))
+                        .overlay(Circle().stroke(.black.opacity(0.65), lineWidth: 1))
+                        .position(x: max(9, min(width - 9, CGFloat(hue) * width)), y: 9)
+                        .allowsHitTesting(false)
+                }
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            hue = min(1, max(0, value.location.x / max(1, width)))
+                            updateCustomColor()
+                        }
+                )
+            }
+            .frame(height: 18)
         }
-        .padding(16)
-        .frame(width: 280)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 18)
+        .frame(width: 304)
+        .background(.regularMaterial)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
 
