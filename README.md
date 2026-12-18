@@ -1,6 +1,6 @@
 # se\:cu tracker
 
-**Локальный трекер рабочего времени для macOS. Без подписок и облачных регистраций.**
+**Локальный трекер рабочего времени для macOS. Без подписок, обязательной регистрации и лишней сложности.**
 
 se\:cu tracker помогает учитывать рабочее время, организовывать клиентов и проекты, управлять почасовыми ставками и рассчитывать стоимость выполненной работы.
 
@@ -14,11 +14,15 @@ se\:cu tracker помогает учитывать рабочее время, о
   <img src="Screenshots/01.%20main.png" width="100%" alt="Главное окно">
 </p>
 
+[Открыть на GitHub](https://github.com/laevda/se-cu-tracker/blob/main/Screenshots/01.%20main.png)
+
 ### 02. Клиенты и проекты
 
 <p align="center">
   <img src="Screenshots/02.%20clients.png" width="100%" alt="Клиенты и проекты">
 </p>
+
+[Открыть на GitHub](https://github.com/laevda/se-cu-tracker/blob/main/Screenshots/02.%20clients.png)
 
 ### 03. Настройки клиента
 
@@ -26,11 +30,15 @@ se\:cu tracker помогает учитывать рабочее время, о
   <img src="Screenshots/03.%20clients%20settings.png" width="100%" alt="Настройки клиента">
 </p>
 
+[Открыть на GitHub](https://github.com/laevda/se-cu-tracker/blob/main/Screenshots/03.%20clients%20settings.png)
+
 ### 04. Редактирование записей
 
 <p align="center">
   <img src="Screenshots/04.%20editing.png" width="100%" alt="Редактирование записей">
 </p>
+
+[Открыть на GitHub](https://github.com/laevda/se-cu-tracker/blob/main/Screenshots/04.%20editing.png)
 
 ### 05. Синхронизация
 
@@ -38,17 +46,31 @@ se\:cu tracker помогает учитывать рабочее время, о
   <img src="Screenshots/05.%20sync.png" width="100%" alt="Синхронизация">
 </p>
 
+[Открыть на GitHub](https://github.com/laevda/se-cu-tracker/blob/main/Screenshots/05.%20sync.png)
+
 ### 06. Отчёты
 
 <p align="center">
   <img src="Screenshots/06.%20report.png" width="100%" alt="Отчёты">
 </p>
 
+[Открыть на GitHub](https://github.com/laevda/se-cu-tracker/blob/main/Screenshots/06.%20report.png)
+
 ### 07. Подробные отчёты
 
 <p align="center">
   <img src="Screenshots/07.%20detail%20report.png" width="100%" alt="Подробные отчёты">
 </p>
+
+[Открыть на GitHub](https://github.com/laevda/se-cu-tracker/blob/main/Screenshots/07.%20detail%20report.png)
+
+### 08. Строка меню
+
+<p align="center">
+  <img src="Screenshots/08.%20menu-bar.png" width="100%" alt="Строка меню">
+</p>
+
+[Открыть на GitHub](https://github.com/laevda/se-cu-tracker/blob/main/Screenshots/08.%20menu-bar.png)
 
 ## Скачать
 
@@ -124,11 +146,15 @@ It is designed for people who want to understand how their time is spent, keep t
   <img src="Screenshots/01.%20main.png" width="100%" alt="Main Window">
 </p>
 
+[View on GitHub](https://github.com/laevda/se-cu-tracker/blob/main/Screenshots/01.%20main.png)
+
 ### 02. Clients & Projects
 
 <p align="center">
   <img src="Screenshots/02.%20clients.png" width="100%" alt="Clients and Projects">
 </p>
+
+[View on GitHub](https://github.com/laevda/se-cu-tracker/blob/main/Screenshots/02.%20clients.png)
 
 ### 03. Client Settings
 
@@ -136,11 +162,15 @@ It is designed for people who want to understand how their time is spent, keep t
   <img src="Screenshots/03.%20clients%20settings.png" width="100%" alt="Client Settings">
 </p>
 
+[View on GitHub](https://github.com/laevda/se-cu-tracker/blob/main/Screenshots/03.%20clients%20settings.png)
+
 ### 04. Editing Time Entries
 
 <p align="center">
   <img src="Screenshots/04.%20editing.png" width="100%" alt="Editing Time Entries">
 </p>
+
+[View on GitHub](https://github.com/laevda/se-cu-tracker/blob/main/Screenshots/04.%20editing.png)
 
 ### 05. Synchronization
 
@@ -148,17 +178,31 @@ It is designed for people who want to understand how their time is spent, keep t
   <img src="Screenshots/05.%20sync.png" width="100%" alt="Synchronization">
 </p>
 
+[View on GitHub](https://github.com/laevda/se-cu-tracker/blob/main/Screenshots/05.%20sync.png)
+
 ### 06. Reports
 
 <p align="center">
   <img src="Screenshots/06.%20report.png" width="100%" alt="Reports">
 </p>
 
+[View on GitHub](https://github.com/laevda/se-cu-tracker/blob/main/Screenshots/06.%20report.png)
+
 ### 07. Detailed Reports
 
 <p align="center">
   <img src="Screenshots/07.%20detail%20report.png" width="100%" alt="Detailed Reports">
 </p>
+
+[View on GitHub](https://github.com/laevda/se-cu-tracker/blob/main/Screenshots/07.%20detail%20report.png)
+
+### 08. Menu Bar
+
+<p align="center">
+  <img src="Screenshots/08.%20menu-bar.png" width="100%" alt="Menu Bar">
+</p>
+
+[View on GitHub](https://github.com/laevda/se-cu-tracker/blob/main/Screenshots/08.%20menu-bar.png)
 
 ## Features
 
