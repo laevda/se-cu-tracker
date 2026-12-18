@@ -7,6 +7,8 @@ import UniformTypeIdentifiers
 import CoreGraphics
 
 struct HistoryView: View {
+    @ObservedObject private var localizationSettings = AppSettings.shared
+
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
 
@@ -41,7 +43,7 @@ struct HistoryView: View {
     @State private var showingCSVExporter = false
     @State private var showingPDFExporter = false
 
-    private let russianLocale = Locale(identifier: "ru_RU")
+    private var russianLocale: Locale { AppLocalization.locale }
 
     init(
         project: WorkTask? = nil,
@@ -159,37 +161,41 @@ struct HistoryView: View {
             )
         }
         .confirmationDialog(
-            "Удалить запись?",
+            AppLocalization.string("Удалить запись?"),
             isPresented: $showingDeleteConfirmation,
             presenting: entryToDelete
         ) { entry in
-            Button("Удалить", role: .destructive) {
+            Button(AppLocalization.string("Удалить"), role: .destructive) {
                 deleteEntry(entry)
             }
 
-            Button("Отмена", role: .cancel) {}
+            Button(AppLocalization.string("Отмена"), role: .cancel) {}
         } message: { entry in
-            Text("Запись «\(entry.taskName)» будет удалена.")
+            Text(AppLocalization.format("Запись «%@» будет удалена.", entry.taskName))
         }
         .confirmationDialog(
-            "Удалить выбранные записи?",
+            AppLocalization.string("Удалить выбранные записи?"),
             isPresented: $showingBulkDeleteConfirmation
         ) {
             Button(
-                "Удалить \(selectedEntryIDs.count) записей",
+                AppLocalization.format("Удалить %d записей", selectedEntryIDs.count),
                 role: .destructive
             ) {
                 deleteSelectedEntries()
             }
 
-            Button("Отмена", role: .cancel) {}
+            Button(AppLocalization.string("Отмена"), role: .cancel) {}
         } message: {
-            Text("Будет удалено записей: \(selectedEntryIDs.count).")
+            Text(AppLocalization.format("Будет удалено записей: %d.", selectedEntryIDs.count))
         }
-        .alert("Ошибка экспорта", isPresented: $showingExportError) {
+        .alert(AppLocalization.string("Ошибка экспорта"), isPresented: $showingExportError) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text(exportError)
+            Text(AppLocalization.string(exportError))
+        }
+        .onChange(of: localizationSettings.language) { _, _ in
+            exportError = ""
+            showingExportError = false
         }
         .fileExporter(
             isPresented: $showingCSVExporter,
@@ -224,10 +230,10 @@ struct HistoryView: View {
     private var header: some View {
         HStack {
             VStack(alignment: .leading, spacing: 3) {
-                Text(openedFromProject ? "История проекта" : "История")
+                Text(AppLocalization.string(openedFromProject ? AppLocalization.string("История проекта") : AppLocalization.string("История")))
                     .font(.title2.weight(.semibold))
 
-                Text(selectedTask?.name ?? "Учёт рабочего времени")
+                Text(selectedTask?.name ?? AppLocalization.string("Учёт рабочего времени"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -239,7 +245,7 @@ struct HistoryView: View {
                     showingBulkDeleteConfirmation = true
                 } label: {
                     Label(
-                        "Удалить (\(selectedEntryIDs.count))",
+                        AppLocalization.format("Удалить (%d)", selectedEntryIDs.count),
                         systemImage: "trash"
                     )
                 }
@@ -251,16 +257,16 @@ struct HistoryView: View {
                 Button {
                     exportCSV()
                 } label: {
-                    Label("Экспорт CSV", systemImage: "tablecells")
+                    Label(AppLocalization.string("Экспорт CSV"), systemImage: "tablecells")
                 }
 
                 Button {
                     exportPDF()
                 } label: {
-                    Label("Экспорт PDF", systemImage: "arrow.down.doc")
+                    Label(AppLocalization.string("Экспорт PDF"), systemImage: "arrow.down.doc")
                 }
             } label: {
-                Label("Экспорт", systemImage: "arrow.down.doc")
+                Label(AppLocalization.string("Экспорт"), systemImage: "arrow.down.doc")
             }
             .buttonStyle(.borderedProminent)
             .tint(.accentColor)
@@ -268,7 +274,7 @@ struct HistoryView: View {
             Button {
                 showingNewEntry = true
             } label: {
-                Label("Добавить запись", systemImage: "plus")
+                Label(AppLocalization.string("Добавить запись"), systemImage: "plus")
             }
             .buttonStyle(.bordered)
 
@@ -287,23 +293,23 @@ struct HistoryView: View {
     private var filters: some View {
         VStack(alignment: .leading, spacing: 13) {
             HStack(spacing: 16) {
-                Picker("Клиент", selection: $selectedClient) {
-                    Text("Все клиенты").tag(nil as Client?)
+                Picker(AppLocalization.string("Клиент"), selection: $selectedClient) {
+                    Text(AppLocalization.string("Все клиенты")).tag(nil as Client?)
                     ForEach(clients) { client in
                         Text(client.name).tag(Optional(client))
                     }
                 }
                 .frame(width: 190)
 
-                Picker("Проект", selection: $selectedTask) {
-                    Text("Все проекты").tag(nil as WorkTask?)
+                Picker(AppLocalization.string("Проект"), selection: $selectedTask) {
+                    Text(AppLocalization.string("Все проекты")).tag(nil as WorkTask?)
                     ForEach(tasks) { task in
                         Text(task.name).tag(Optional(task))
                     }
                 }
                 .frame(width: 220)
 
-                Picker("Оплата", selection: $paymentFilter) {
+                Picker(AppLocalization.string("Оплата"), selection: $paymentFilter) {
                     ForEach(HistoryPaymentFilter.allCases) { filter in
                         Text(filter.title).tag(filter)
                     }
@@ -332,22 +338,22 @@ struct HistoryView: View {
                 }
                 .fixedSize(horizontal: true, vertical: false)
 
-                dateInput(title: "С", date: $customStartDate)
+                dateInput(title: AppLocalization.string("С"), date: $customStartDate)
                     .disabled(period != .custom)
                     .popover(isPresented: $showingStartCalendar, arrowEdge: .bottom) {
                     HistoryCalendarPopover(
-                        title: "Начало периода",
+                        title: AppLocalization.string("Начало периода"),
                         date: $customStartDate,
                         onToday: { customStartDate = Calendar.current.startOfDay(for: Date()) },
                         onDone: { showingStartCalendar = false }
                     )
                 }
 
-                dateInput(title: "По", date: $customEndDate)
+                dateInput(title: AppLocalization.string("По"), date: $customEndDate)
                     .disabled(period != .custom)
                     .popover(isPresented: $showingEndCalendar, arrowEdge: .bottom) {
                     HistoryCalendarPopover(
-                        title: "Окончание периода",
+                        title: AppLocalization.string("Окончание периода"),
                         date: $customEndDate,
                         onToday: { customEndDate = Calendar.current.startOfDay(for: Date()) },
                         onDone: { showingEndCalendar = false }
@@ -362,11 +368,11 @@ struct HistoryView: View {
 
     private func dateInput(title: String, date: Binding<Date>) -> some View {
         HStack(spacing: 5) {
-            Text(title)
+            Text(AppLocalization.string(title))
                 .font(.caption.weight(.medium))
                 .foregroundStyle(.secondary)
             DateTextField(date: date) {
-                if title == "С" {
+                if title == AppLocalization.string("С") {
                     showingStartCalendar = true
                     showingEndCalendar = false
                 } else {
@@ -387,19 +393,19 @@ struct HistoryView: View {
     private var summary: some View {
         HStack(spacing: 12) {
             SummaryCard(
-                title: "Записей",
+                title: AppLocalization.string("Записей"),
                 value: "\(filteredEntries.count)",
                 icon: "list.bullet"
             )
 
             SummaryCard(
-                title: "Время",
+                title: AppLocalization.string("Время"),
                 value: formattedDuration(totalDuration),
                 icon: "clock"
             )
 
             SummaryCard(
-                title: "Стоимость",
+                title: AppLocalization.string("Стоимость"),
                 value: MoneyFormatting.groupedTotal(entries: filteredEntries, clients: clients),
                 icon: "banknote"
             )
@@ -421,14 +427,14 @@ struct HistoryView: View {
                         .font(.system(size: 36))
                         .foregroundStyle(.secondary)
 
-                    Text("Записей нет")
+                    Text(AppLocalization.string("Записей нет"))
                         .font(.headline)
 
-                    Text("За выбранный период ничего не найдено.")
+                    Text(AppLocalization.string("За выбранный период ничего не найдено."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
 
-                    Button("Добавить время") {
+                    Button(AppLocalization.string("Добавить время")) {
                         showingNewEntry = true
                     }
 
@@ -627,8 +633,7 @@ struct HistoryView: View {
     // MARK: - CSV Export
 
     private func exportCSV() {
-        let header =
-            "Дата;Начало;Конец;Задача;Клиент;Ставка;Длительность;Стоимость;Комментарий\n"
+        let header = AppLocalization.string("Дата;Начало;Конец;Задача;Клиент;Ставка;Длительность;Стоимость;Комментарий\n")
 
         let rows = filteredEntries.map { entry in
             let date = csvDate(entry.startDate)
@@ -654,7 +659,7 @@ struct HistoryView: View {
                     code: 1,
                     userInfo: [
                         NSLocalizedDescriptionKey:
-                            "Не удалось подготовить CSV-файл."
+                            AppLocalization.string("Не удалось подготовить CSV-файл.")
                     ]
                 )
             )
@@ -674,7 +679,7 @@ struct HistoryView: View {
                     return linked.persistentModelID == task.persistentModelID
                 }
                 return entry.taskName == task.name
-                    && entry.clientName == (task.client?.name ?? "Без клиента")
+                    && entry.clientName == (task.client?.name ?? AppLocalization.string("Без клиента"))
             }
         }
         let reports = representedTasks.map { task in
@@ -683,7 +688,7 @@ struct HistoryView: View {
                     return linked.persistentModelID == task.persistentModelID
                 }
                 return entry.taskName == task.name
-                    && entry.clientName == (task.client?.name ?? "Без клиента")
+                    && entry.clientName == (task.client?.name ?? AppLocalization.string("Без клиента"))
             })
         }.filter { !$0.entries.isEmpty }
 
@@ -695,7 +700,7 @@ struct HistoryView: View {
                 clients: clients,
                 task: selectedTask,
                 periodTitle: periodTitleForPDF(),
-                clientTitle: selectedClient?.name ?? "Все клиенты",
+                clientTitle: selectedClient?.name ?? AppLocalization.string("Все клиенты"),
                 paymentTitle: paymentFilter.title
             )
         } else {
@@ -703,7 +708,7 @@ struct HistoryView: View {
                 reports: reports,
                 clients: clients,
                 periodTitle: periodTitleForPDF(),
-                clientTitle: selectedClient?.name ?? "Все клиенты",
+                clientTitle: selectedClient?.name ?? AppLocalization.string("Все клиенты"),
                 paymentTitle: paymentFilter.title
             )
         }
@@ -716,7 +721,7 @@ struct HistoryView: View {
                     domain: "TimeTracker",
                     code: 4,
                     userInfo: [
-                        NSLocalizedDescriptionKey: "Не удалось сформировать PDF-отчёт по истории."
+                        NSLocalizedDescriptionKey: AppLocalization.string("Не удалось сформировать PDF-отчёт по истории.")
                     ]
                 )
             )
@@ -732,15 +737,15 @@ struct HistoryView: View {
     private func periodTitleForPDF() -> String {
         switch period {
         case .all:
-            return "Всё время"
+            return AppLocalization.string("Всё время")
         case .today:
-            return "Сегодня"
+            return AppLocalization.string("Сегодня")
         case .week:
-            return "Последние 7 дней"
+            return AppLocalization.string("Последние 7 дней")
         case .month:
-            return "Текущий месяц"
+            return AppLocalization.string("Текущий месяц")
         case .custom:
-            return "\(formattedDate(customStartDate)) – \(formattedDate(customEndDate))"
+            return "\(AppLocalization.formatDate(customStartDate)) – \(AppLocalization.formatDate(customEndDate))"
         }
     }
 
@@ -794,7 +799,7 @@ struct HistoryView: View {
         formatter.locale = russianLocale
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.timeZone = .current
-        formatter.dateFormat = "dd.MM.yyyy"
+        formatter.dateFormat = AppLocalization.languageCode == "en" ? "MM/dd/yyyy" : "dd.MM.yyyy"
 
         return formatter.string(from: date)
     }
@@ -819,31 +824,36 @@ struct HistoryView: View {
     }
 
     private func showExportError(_ error: Error) {
-        exportError = error.localizedDescription
+        exportError = AppLocalization.string(error.localizedDescription)
         showingExportError = true
     }
 }
 
 private struct DateTextField: View {
+    @ObservedObject private var localizationSettings = AppSettings.shared
+
     @Binding var date: Date
     let openCalendar: () -> Void
     @State private var text = ""
 
-    private static let formatter: DateFormatter = {
+    private static var formatter: DateFormatter {
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "ru_RU")
-        formatter.dateFormat = "dd.MM.yyyy"
+        formatter.locale = AppLocalization.locale
+        formatter.dateFormat = AppLocalization.languageCode == "en" ? "MM/dd/yyyy" : "dd.MM.yyyy"
         return formatter
-    }()
+    }
 
     var body: some View {
         HStack(spacing: 3) {
-            TextField("дд.мм.гггг", text: $text)
+            TextField(AppLocalization.string("дд.мм.гггг"), text: $text)
                 .textFieldStyle(.plain)
                 .font(.system(size: 11, weight: .medium, design: .rounded))
                 .monospacedDigit()
                 .onSubmit(commit)
                 .onChange(of: date) { text = Self.formatter.string(from: date) }
+                .onChange(of: localizationSettings.language) { _, _ in
+                    text = Self.formatter.string(from: date)
+                }
                 .onAppear { text = Self.formatter.string(from: date) }
             Button(action: openCalendar) {
                 Image(systemName: "calendar")
@@ -864,6 +874,8 @@ private struct DateTextField: View {
 }
 
 private struct HistoryCalendarPopover: View {
+    @ObservedObject private var localizationSettings = AppSettings.shared
+
     let title: String
     @Binding var date: Date
     let onToday: () -> Void
@@ -873,9 +885,9 @@ private struct HistoryCalendarPopover: View {
         VStack(alignment: .center, spacing: 6.5) {
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(title)
+                    Text(AppLocalization.string(title))
                         .font(.headline)
-                    Text(date.formatted(.dateTime.day().month(.wide).year()))
+                    Text(date.formatted(.dateTime.locale(AppLocalization.locale).day().month(.wide).year()))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -893,19 +905,19 @@ private struct HistoryCalendarPopover: View {
             DatePicker("", selection: $date, displayedComponents: .date)
                 .labelsHidden()
                 .datePickerStyle(.graphical)
-                .environment(\.locale, Locale(identifier: "ru_RU"))
+                .environment(\.locale, AppLocalization.locale)
                 .frame(width: 286, alignment: .center)
                 .padding(.horizontal, 3)
 
             Divider()
 
             HStack {
-                Button("Сегодня") {
+                Button(AppLocalization.string("Сегодня")) {
                     onToday()
                 }
                 .buttonStyle(.borderless)
                 Spacer()
-                Button("Готово", action: onDone)
+                Button(AppLocalization.string("Готово"), action: onDone)
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
             }
@@ -935,16 +947,11 @@ enum HistoryPeriod: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .all:
-            return "Всё время"
-        case .today:
-            return "Сегодня"
-        case .week:
-            return "Неделя"
-        case .month:
-            return "Месяц"
-        case .custom:
-            return "Свой период"
+        case .all: return AppLocalization.string("Всё время")
+        case .today: return AppLocalization.string("Сегодня")
+        case .week: return AppLocalization.string("Неделя")
+        case .month: return AppLocalization.string("Месяц")
+        case .custom: return AppLocalization.string("Свой период")
         }
     }
 }
@@ -958,9 +965,9 @@ enum HistoryPaymentFilter: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .all: return "Все"
-        case .paid: return "Оплачено"
-        case .unpaid: return "Не оплачено"
+        case .all: return AppLocalization.string("Все")
+        case .paid: return AppLocalization.string("Оплачено")
+        case .unpaid: return AppLocalization.string("Не оплачено")
         }
     }
 }
@@ -968,6 +975,8 @@ enum HistoryPaymentFilter: String, CaseIterable, Identifiable {
 // MARK: - Summary Card
 
 struct SummaryCard: View {
+    @ObservedObject private var localizationSettings = AppSettings.shared
+
     let title: String
     let value: String
     let icon: String
@@ -977,7 +986,7 @@ struct SummaryCard: View {
             Image(systemName: icon)
                 .foregroundStyle(.secondary)
 
-            Text(title)
+            Text(AppLocalization.string(title))
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
@@ -996,6 +1005,8 @@ struct SummaryCard: View {
 // MARK: - Time Entry Row
 
 struct TimeEntryRow: View {
+    @ObservedObject private var localizationSettings = AppSettings.shared
+
     let entry: TimeEntry
     let client: Client?
     let onEdit: () -> Void
@@ -1053,13 +1064,13 @@ struct TimeEntryRow: View {
                 Button {
                     onEdit()
                 } label: {
-                    Label("Изменить", systemImage: "pencil")
+                    Label(AppLocalization.string("Изменить"), systemImage: "pencil")
                 }
 
                 Button(role: .destructive) {
                     onDelete()
                 } label: {
-                    Label("Удалить", systemImage: "trash")
+                    Label(AppLocalization.string("Удалить"), systemImage: "trash")
                 }
             } label: {
                 Image(systemName: "ellipsis.circle")
@@ -1072,7 +1083,7 @@ struct TimeEntryRow: View {
     private func formattedTime(_ date: Date) -> String {
         date.formatted(
             .dateTime
-                .locale(Locale(identifier: "ru_RU"))
+                .locale(AppLocalization.locale)
                 .hour()
                 .minute()
                 .second()
@@ -1083,6 +1094,8 @@ struct TimeEntryRow: View {
 // MARK: - Edit Time Entry
 
 struct EditTimeEntryView: View {
+    @ObservedObject private var localizationSettings = AppSettings.shared
+
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
 
@@ -1258,7 +1271,7 @@ struct EditTimeEntryView: View {
         }
         .frame(width: 760, height: 800)
         .background(Color(nsColor: .windowBackgroundColor))
-                .environment(\.locale, Locale(identifier: "ru_RU"))
+                .environment(\.locale, AppLocalization.locale)
         .onChange(of: selectedTask?.persistentModelID) {
             guard let selectedTask else {
                 return
@@ -1278,13 +1291,13 @@ struct EditTimeEntryView: View {
     private var editorHeader: some View {
         HStack {
             VStack(alignment: .leading, spacing: 5) {
-                Text(entry == nil ? "Добавить время" : "Изменить запись")
+                Text(AppLocalization.string(entry == nil ? AppLocalization.string("Добавить время") : AppLocalization.string("Изменить запись")))
                     .font(.title2.weight(.semibold))
 
                 Text(
                     entry == nil
-                    ? "Добавьте рабочее время вручную"
-                    : "Измените дату, время или ставку записи"
+                    ? AppLocalization.string("Добавьте рабочее время вручную")
+                    : AppLocalization.string("Измените дату, время или ставку записи")
                 )
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -1302,7 +1315,7 @@ struct EditTimeEntryView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("Закрыть")
+            .help(AppLocalization.string("Закрыть"))
         }
         .padding(.horizontal, 28)
         .padding(.vertical, 18)
@@ -1325,10 +1338,10 @@ struct EditTimeEntryView: View {
     private var taskCard: some View {
         editorCard {
             VStack(alignment: .leading, spacing: 10) {
-                editorSectionTitle("Задача", icon: "checklist")
+                editorSectionTitle(AppLocalization.string("Задача"), icon: "checklist")
 
                 Picker("", selection: $selectedTask) {
-                    Text("Без задачи").tag(nil as WorkTask?)
+                    Text(AppLocalization.string("Без задачи")).tag(nil as WorkTask?)
 
                     ForEach(tasks) { task in
                         Text(task.name).tag(Optional(task))
@@ -1382,11 +1395,11 @@ struct EditTimeEntryView: View {
     private var timeCard: some View {
         editorCard {
             VStack(alignment: .leading, spacing: 16) {
-                editorSectionTitle("Рабочее время", icon: "clock")
+                editorSectionTitle(AppLocalization.string("Рабочее время"), icon: "clock")
 
                 HStack(alignment: .top, spacing: 16) {
                     timeBlock(
-                        title: "Начало",
+                        title: AppLocalization.string("Начало"),
                         date: $startDate,
                         hour: $startHour,
                         minute: $startMinute,
@@ -1397,7 +1410,7 @@ struct EditTimeEntryView: View {
                     )
 
                     timeBlock(
-                        title: "Окончание",
+                        title: AppLocalization.string("Окончание"),
                         date: $endDate,
                         hour: $endHour,
                         minute: $endMinute,
@@ -1413,7 +1426,7 @@ struct EditTimeEntryView: View {
                     HStack(spacing: 8) {
                         Image(systemName: "exclamationmark.triangle.fill")
 
-                        Text("Время окончания должно быть позже начала.")
+                        Text(AppLocalization.string("Время окончания должно быть позже начала."))
                     }
                     .font(.caption)
                     .foregroundStyle(.red)
@@ -1433,7 +1446,7 @@ struct EditTimeEntryView: View {
         secondField: TimeField
     ) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(title)
+            Text(AppLocalization.string(title))
                 .font(.headline)
 
             DatePicker(
@@ -1449,7 +1462,7 @@ struct EditTimeEntryView: View {
             HStack(spacing: 6) {
                 timeInputColumn(
                     value: hour,
-                    label: "часы",
+                    label: AppLocalization.string("часы"),
                     placeholder: "HH",
                     field: hourField
                 )
@@ -1458,7 +1471,7 @@ struct EditTimeEntryView: View {
 
                 timeInputColumn(
                     value: minute,
-                    label: "мин",
+                    label: AppLocalization.string("мин"),
                     placeholder: "MM",
                     field: minuteField
                 )
@@ -1467,7 +1480,7 @@ struct EditTimeEntryView: View {
 
                 timeInputColumn(
                     value: second,
-                    label: "сек",
+                    label: AppLocalization.string("сек"),
                     placeholder: "SS",
                     field: secondField
                 )
@@ -1495,7 +1508,7 @@ struct EditTimeEntryView: View {
                 field: field
             )
 
-            Text(label)
+            Text(AppLocalization.string(label))
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .frame(width: 64)
@@ -1553,7 +1566,7 @@ struct EditTimeEntryView: View {
     private var rateCard: some View {
         editorCard {
             VStack(alignment: .leading, spacing: 10) {
-                editorSectionTitle("Ставка", icon: "banknote")
+                editorSectionTitle(AppLocalization.string("Ставка"), icon: "banknote")
 
                 HStack(spacing: 8) {
                     CenteredRateTextField(
@@ -1585,7 +1598,7 @@ struct EditTimeEntryView: View {
                         }
                     }
 
-                    Text("\(selectedTask?.client?.currencySuffix ?? clients.first(where: { $0.name == (entry?.clientName ?? "") })?.currencySuffix ?? "₽") / час")
+                    Text(AppLocalization.format("%@ / час", selectedTask?.client?.currencySuffix ?? clients.first(where: { $0.name == (entry?.clientName ?? "") })?.currencySuffix ?? "₽"))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: true, vertical: false)
                         .layoutPriority(1)
@@ -1594,7 +1607,7 @@ struct EditTimeEntryView: View {
 
                     HStack(spacing: 24) {
                         VStack(alignment: .center, spacing: 3) {
-                            Text("Длительность")
+                            Text(AppLocalization.string("Длительность"))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
 
@@ -1605,7 +1618,7 @@ struct EditTimeEntryView: View {
                         .frame(width: 112, alignment: .center)
 
                         VStack(alignment: .trailing, spacing: 3) {
-                            Text("Стоимость")
+                            Text(AppLocalization.string("Стоимость"))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
 
@@ -1628,10 +1641,10 @@ struct EditTimeEntryView: View {
     private var noteCard: some View {
         editorCard {
             VStack(alignment: .leading, spacing: 10) {
-                editorSectionTitle("Комментарий", icon: "text.alignleft")
+                editorSectionTitle(AppLocalization.string("Комментарий"), icon: "text.alignleft")
 
                 TextField(
-                    "Комментарий к записи",
+                    AppLocalization.string("Комментарий к записи"),
                     text: $note,
                     axis: .vertical
                 )
@@ -1688,14 +1701,14 @@ struct EditTimeEntryView: View {
 
     private var editorFooter: some View {
         HStack {
-            Button("Отмена") {
+            Button(AppLocalization.string("Отмена")) {
                 dismiss()
             }
             .keyboardShortcut(.escape, modifiers: [])
 
             Spacer()
 
-            Button("Сохранить") {
+            Button(AppLocalization.string("Сохранить")) {
                 save()
             }
             .buttonStyle(.borderedProminent)

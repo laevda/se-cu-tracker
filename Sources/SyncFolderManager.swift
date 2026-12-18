@@ -19,9 +19,9 @@ final class SyncFolderManager: ObservableObject {
 
     func chooseFolder() {
         let panel = NSOpenPanel()
-        panel.title = "Выберите папку синхронизации Secu Tracker"
-        panel.message = "Выберите папку Secu Tracker Sync в iCloud Drive"
-        panel.prompt = "Выбрать"
+        panel.title = AppLocalization.string("Выберите папку синхронизации Secu Tracker")
+        panel.message = AppLocalization.string("Выберите папку Secu Tracker Sync в iCloud Drive")
+        panel.prompt = AppLocalization.string("Выбрать")
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
@@ -33,7 +33,7 @@ final class SyncFolderManager: ObservableObject {
         }
 
         guard selectedURL.startAccessingSecurityScopedResource() else {
-            status = "Не удалось получить доступ к папке"
+            status = AppLocalization.string("Не удалось получить доступ к папке")
             return
         }
 
@@ -62,7 +62,7 @@ final class SyncFolderManager: ObservableObject {
 
         } catch {
             selectedURL.stopAccessingSecurityScopedResource()
-            status = "Ошибка сохранения доступа: \(error.localizedDescription)"
+            status = AppLocalization.format("Ошибка сохранения доступа: %@", error.localizedDescription)
             print("SYNC FOLDER BOOKMARK ERROR: \(error)")
         }
     }
@@ -73,7 +73,7 @@ final class SyncFolderManager: ObservableObject {
         guard let bookmark = UserDefaults.standard.data(
             forKey: bookmarkKey
         ) else {
-            status = "Папка не выбрана"
+            status = AppLocalization.string("Папка не выбрана")
             print("SYNC FOLDER: No saved bookmark")
             return
         }
@@ -89,7 +89,7 @@ final class SyncFolderManager: ObservableObject {
             )
 
             guard restoredURL.startAccessingSecurityScopedResource() else {
-                status = "Не удалось восстановить доступ к папке"
+                status = AppLocalization.string("Не удалось восстановить доступ к папке")
                 print("SYNC FOLDER: Failed to access restored folder")
                 return
             }
@@ -119,7 +119,7 @@ final class SyncFolderManager: ObservableObject {
             print("=================================")
 
         } catch {
-            status = "Ошибка восстановления доступа: \(error.localizedDescription)"
+            status = AppLocalization.format("Ошибка восстановления доступа: %@", error.localizedDescription)
             print("SYNC FOLDER RESTORE ERROR: \(error)")
         }
     }
@@ -135,9 +135,9 @@ final class SyncFolderManager: ObservableObject {
         let fileURL = folder.appendingPathComponent("sync-data.json")
 
         if FileManager.default.fileExists(atPath: fileURL.path) {
-            status = "Папка подключена: \(folder.lastPathComponent)"
+            status = AppLocalization.format("Папка подключена: %@", folder.lastPathComponent)
         } else {
-            status = "Папка подключена, sync-data.json не найден"
+            status = AppLocalization.string("Папка подключена, sync-data.json не найден")
         }
     }
 }

@@ -32,6 +32,7 @@ var body: some Scene {
             minHeight: 600
         )
         .preferredColorScheme(appSettings.theme.colorScheme)
+        .environment(\.locale, Locale(identifier: appSettings.language.rawValue))
         .task {
             hotKeyService.start()
         }
@@ -49,6 +50,7 @@ var body: some Scene {
             AppContainer.shared
         )
         .preferredColorScheme(appSettings.theme.colorScheme)
+        .environment(\.locale, Locale(identifier: appSettings.language.rawValue))
 
     } label: {
 
@@ -64,6 +66,8 @@ var body: some Scene {
 // MARK: - Menu Bar Timer Label
 
 struct MenuBarTimerLabel: View {
+    @ObservedObject private var localizationSettings = AppSettings.shared
+
 
 @ObservedObject var timerService: TimerService
 
@@ -123,6 +127,8 @@ private func formattedTime(
 // MARK: - Menu Bar View
 
 struct MenuBarView: View {
+    @ObservedObject private var localizationSettings = AppSettings.shared
+
 
 @ObservedObject var timerService: TimerService
 
@@ -228,7 +234,7 @@ private var statusView: some View {
                 height: 8
             )
 
-        Text(statusText)
+        Text(AppLocalization.string(statusText))
             .font(.headline)
 
         Spacer()
@@ -238,14 +244,14 @@ private var statusView: some View {
 private var statusText: String {
 
     if timerService.isRunning {
-        return "Таймер запущен"
+        return AppLocalization.string("Таймер запущен")
     }
 
     if timerService.startDate != nil {
-        return "Пауза"
+        return AppLocalization.string("Пауза")
     }
 
-    return "Таймер остановлен"
+    return AppLocalization.string("Таймер остановлен")
 }
 
 // MARK: Timer
@@ -319,7 +325,7 @@ private var taskPicker: some View {
 
         if tasks.isEmpty {
 
-            Text("Нет задач")
+            Text(AppLocalization.string("Нет задач"))
 
         } else {
 
@@ -354,7 +360,7 @@ private var taskPicker: some View {
 
         Label(
             selectedTask?.name
-                ?? "Выбрать задачу",
+                ?? AppLocalization.string("Выбрать задачу"),
             systemImage: "checklist"
         )
         .lineLimit(1)
@@ -399,11 +405,13 @@ private var controls: some View {
         } label: {
 
             Label(
-                timerService.isRunning
-                ? "Пауза"
-                : timerService.startDate != nil
-                ? "Продолжить"
-                : "Старт",
+                AppLocalization.string(
+                    timerService.isRunning
+                    ? AppLocalization.string("Пауза")
+                    : timerService.startDate != nil
+                    ? AppLocalization.string("Продолжить")
+                    : AppLocalization.string("Старт")
+                ),
                 systemImage:
                     timerService.isRunning
                     ? "pause.fill"
@@ -429,7 +437,7 @@ private var controls: some View {
             } label: {
 
                 Label(
-                    "Стоп и сохранить",
+                    AppLocalization.string("Стоп и сохранить"),
                     systemImage:
                         "stop.fill"
                 )
@@ -445,7 +453,7 @@ private var controls: some View {
             } label: {
 
                 Label(
-                    "Отменить",
+                    AppLocalization.string("Отменить"),
                     systemImage:
                         "xmark.circle"
                 )
@@ -555,7 +563,7 @@ private var footer: some View {
     ) {
 
         Text(
-            "Space  Старт / пауза"
+            AppLocalization.string("Space  Старт / пауза")
         )
         .font(.caption2)
         .foregroundStyle(.secondary)
@@ -567,7 +575,7 @@ private var footer: some View {
         } label: {
 
             Label(
-                "Открыть Time Tracker",
+                AppLocalization.string("Открыть Time Tracker"),
                 systemImage:
                     "macwindow"
             )
@@ -580,7 +588,7 @@ private var footer: some View {
         } label: {
 
             Label(
-                "Выйти",
+                AppLocalization.string("Выйти"),
                 systemImage:
                     "power"
             )

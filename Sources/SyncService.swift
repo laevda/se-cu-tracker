@@ -1060,19 +1060,19 @@ enum SyncServiceError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .coordination(let message):
-            return "Ошибка доступа к файлу синхронизации: \(message)"
+            return AppLocalization.format("Ошибка доступа к файлу синхронизации: %@", message)
 
         case .iCloudDownload(let message):
-            return "Не удалось загрузить файл из iCloud: \(message)"
+            return AppLocalization.format("Не удалось загрузить файл из iCloud: %@", message)
 
         case .iCloudNotReady(let fileName):
-            return "Файл «\(fileName)» ещё загружается из iCloud. Подожди завершения загрузки и повтори синхронизацию. Локальные данные не перезаписаны."
+            return AppLocalization.format("Файл «%@» ещё загружается из iCloud. Подожди завершения загрузки и повтори синхронизацию. Локальные данные не перезаписаны.", fileName)
 
         case .invalidSyncFile:
-            return "Файл синхронизации пустой или повреждён. Он не был перезаписан, чтобы не потерять данные."
+            return AppLocalization.string("Файл синхронизации пустой или повреждён. Он не был перезаписан, чтобы не потерять данные.")
 
         case .unknown:
-            return "Не удалось завершить синхронизацию."
+            return AppLocalization.string("Не удалось завершить синхронизацию.")
         }
     }
 }

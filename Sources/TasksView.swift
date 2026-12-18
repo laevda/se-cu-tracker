@@ -2,6 +2,8 @@ import SwiftUI
 import SwiftData
 
 struct TasksView: View {
+    @ObservedObject private var localizationSettings = AppSettings.shared
+
 
     @Environment(\.modelContext) private var modelContext
 
@@ -44,7 +46,7 @@ struct TasksView: View {
                 perform: deleteTasks
             )
         }
-        .navigationTitle("Задачи")
+        .navigationTitle(AppLocalization.string("Задачи"))
         .frame(
             minWidth: 500,
             minHeight: 400

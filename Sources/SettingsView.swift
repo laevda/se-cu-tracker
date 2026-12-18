@@ -2,6 +2,8 @@ import SwiftUI
 import AppKit
 
 struct SettingsView: View {
+    @ObservedObject private var localizationSettings = AppSettings.shared
+
 
 @Environment(\.dismiss) private var dismiss
 
@@ -12,7 +14,7 @@ var body: some View {
 
     VStack(spacing: 0) {
         HStack {
-            Text("Настройки")
+            Text(AppLocalization.string("Настройки"))
                 .font(.title2.weight(.semibold))
             Spacer()
             Button {
@@ -24,38 +26,46 @@ var body: some View {
                     .frame(width: 28, height: 28)
             }
             .buttonStyle(.plain)
-            .help("Закрыть")
+            .help(AppLocalization.string("Закрыть"))
         }
         .padding(.horizontal, 20)
         .padding(.top, 16)
 
         Form {
 
-        Section("Общие") {
+        Section(AppLocalization.string("Общие")) {
 
-            Picker("Тема оформления", selection: $settings.theme) {
-                ForEach(AppTheme.allCases) { theme in
-                    Text(theme.title).tag(theme)
+            Picker(AppLocalization.string("Язык"), selection: $settings.language) {
+                ForEach(AppLanguage.allCases) { language in
+                    Text(language.title).tag(language)
                 }
             }
 
+            Picker(selection: $settings.theme) {
+                ForEach(AppTheme.allCases) { theme in
+                    Text(theme.title).tag(theme)
+                }
+            } label: {
+                Text(AppLocalization.string("Тема оформления"))
+            }
+
             Toggle(
-                "Показывать таймер в меню",
+                AppLocalization.string("Показывать таймер в меню"),
                 isOn: $settings.showMenuBarTimer
             )
 
             Toggle(
-                "Запускать приложение при входе в систему",
+                AppLocalization.string("Запускать приложение при входе в систему"),
                 isOn: $settings.launchAtLogin
             )
         }
 
 
-        Section("Горячая клавиша") {
+        Section(AppLocalization.string("Горячая клавиша")) {
 
             HStack {
 
-                Text("Старт / пауза")
+                Text(AppLocalization.string("Старт / пауза"))
 
                 Spacer()
 
@@ -72,7 +82,7 @@ var body: some View {
 
         }
 
-        Section("О приложении") {
+        Section(AppLocalization.string("О приложении")) {
 
             VStack(
                 alignment: .leading,
@@ -83,7 +93,7 @@ var body: some View {
                     .font(.headline)
 
                 Text(
-                    "Локальный трекер рабочего времени без сервера и подписок."
+                    AppLocalization.string("Локальный трекер рабочего времени без сервера и подписок.")
                 )
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -92,7 +102,7 @@ var body: some View {
                     openBoosty()
                 } label: {
                     Label(
-                        "Поддержать автора",
+                        AppLocalization.string("Поддержать автора"),
                         systemImage: "heart"
                     )
                 }

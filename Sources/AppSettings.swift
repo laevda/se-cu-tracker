@@ -3,6 +3,20 @@ import Combine
 import ServiceManagement
 import SwiftUI
 
+enum AppLanguage: String, CaseIterable, Identifiable {
+    case russian = "ru"
+    case english = "en"
+
+    var id: String { rawValue }
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .russian: return "Русский"
+        case .english: return "English"
+        }
+    }
+}
+
 enum AppTheme: String, CaseIterable, Identifiable {
     case system
     case light
@@ -12,9 +26,9 @@ enum AppTheme: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .system: return "Системная"
-        case .light: return "Светлая"
-        case .dark: return "Тёмная"
+        case .system: return AppLocalization.string("Системная")
+        case .light: return AppLocalization.string("Светлая")
+        case .dark: return AppLocalization.string("Тёмная")
         }
     }
 
@@ -48,6 +62,12 @@ static let shared = AppSettings()
     }
 }
 
+@Published var language: AppLanguage {
+    didSet {
+        UserDefaults.standard.set(language.rawValue, forKey: "appLanguage")
+    }
+}
+
 @Published var showMenuBarTimer: Bool {
     didSet {
         UserDefaults.standard.set(
@@ -74,6 +94,10 @@ private init() {
     theme = AppTheme(
         rawValue: defaults.string(forKey: "appTheme") ?? "system"
     ) ?? .system
+
+    language = AppLanguage(
+        rawValue: defaults.string(forKey: "appLanguage") ?? "ru"
+    ) ?? .russian
 
 }
 

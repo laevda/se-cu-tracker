@@ -18,6 +18,8 @@ private struct SidebarClientGroup: Identifiable {
 }
 
 struct ContentView: View {
+    @ObservedObject private var localizationSettings = AppSettings.shared
+
 
     @Environment(\.modelContext) private var modelContext
 
@@ -82,7 +84,7 @@ struct ContentView: View {
             task.client.map { String(describing: $0.persistentModelID) } ?? "__no_client__"
         }
         return grouped.map { key, groupedTasks in
-            let clientName = groupedTasks.first?.client?.name ?? "Без клиента"
+            let clientName = groupedTasks.first?.client?.name ?? AppLocalization.string("Без клиента")
             return SidebarClientGroup(
                 id: key,
                 title: clientName,
@@ -162,92 +164,96 @@ struct ContentView: View {
         ) { _ in }
 
         .confirmationDialog(
-            "Удалить задачу?",
+            AppLocalization.string("Удалить задачу?"),
             isPresented: $showingDeleteConfirmation,
             presenting: taskToDelete
         ) { task in
 
-            Button("Удалить", role: .destructive) {
+            Button(AppLocalization.string("Удалить"), role: .destructive) {
 
                 deleteTask(task)
 
             }
 
-            Button("Отмена", role: .cancel) {}
+            Button(AppLocalization.string("Отмена"), role: .cancel) {}
 
         } message: { task in
 
             Text(
-                "Задача «\(task.name)» и связанные записи будут удалены."
+                AppLocalization.format("Задача «%@» и связанные записи будут удалены.", task.name)
             )
 
         }
 
         .confirmationDialog(
-            "Отметить проект оплаченным?",
+            AppLocalization.string("Отметить проект оплаченным?"),
             isPresented: $showingPayConfirmation,
             presenting: taskToPay
         ) { task in
 
-            Button("Отметить оплаченным") {
+            Button(AppLocalization.string("Отметить оплаченным")) {
 
                 markTaskAsPaid(task)
 
             }
 
-            Button("Отмена", role: .cancel) {}
+            Button(AppLocalization.string("Отмена"), role: .cancel) {}
 
         } message: { task in
 
             Text(
-                "Проект «\(task.name)» переместится в архив. Все рабочие записи сохранятся."
+                AppLocalization.format("Проект «%@» переместится в архив. Все рабочие записи сохранятся.", task.name)
             )
 
         }
 
         .confirmationDialog(
-            "Отменить текущую сессию?",
+            AppLocalization.string("Отменить текущую сессию?"),
             isPresented: $showingCancelConfirmation
         ) {
 
-            Button("Отменить сессию", role: .destructive) {
+            Button(AppLocalization.string("Отменить сессию"), role: .destructive) {
 
                 timerService.cancelSession()
 
             }
 
-            Button("Продолжить", role: .cancel) {}
+            Button(AppLocalization.string("Продолжить"), role: .cancel) {}
 
         }
 
         .alert(
-            "Действие недоступно",
+            AppLocalization.string("Действие недоступно"),
             isPresented: $showingActiveSessionWarning
         ) {
 
-            Button("Понятно", role: .cancel) {}
+            Button(AppLocalization.string("Понятно"), role: .cancel) {}
 
         } message: {
-            Text(bulkActionWarning)
+            Text(AppLocalization.string(bulkActionWarning))
         }
 
         .confirmationDialog(
-            "Удалить выбранные проекты?",
+            AppLocalization.string("Удалить выбранные проекты?"),
             isPresented: $showingBulkDeleteConfirmation,
             titleVisibility: .visible
         ) {
-            Button("Удалить проекты (\(selectedTasks.count))", role: .destructive) {
+            Button(role: .destructive) {
                 deleteSelectedTasks()
+            } label: {
+                Text(AppLocalization.format("Удалить проекты (%d)", selectedTasks.count))
             }
-            Button("Отмена", role: .cancel) {}
+            Button(AppLocalization.string("Отмена"), role: .cancel) {}
         } message: {
-            Text("Будут удалены выбранные проекты и связанные с ними записи. Это действие нельзя отменить.")
+            Text(AppLocalization.string("Будут удалены выбранные проекты и связанные с ними записи. Это действие нельзя отменить."))
         }
 
         .onAppear {
-
             restoreSelectedTask()
-
+        }
+        .onChange(of: localizationSettings.language) { _, _ in
+            syncMessage = ""
+            bulkActionWarning = "На этом проекте ещё идёт рабочая сессия или стоит пауза. Сначала заверши её, чтобы сохранить время."
         }
 
         .onChange(of: selectedTaskID) {
@@ -284,7 +290,7 @@ struct ContentView: View {
                             Image(systemName: "house")
                         }
                         .buttonStyle(.borderless)
-                        .help("На главный экран")
+                        .help(AppLocalization.string("На главный экран"))
 
                         Button {
                             showingNewTask = true
@@ -292,7 +298,7 @@ struct ContentView: View {
                             Image(systemName: "plus")
                         }
                         .buttonStyle(.borderless)
-                        .help("Новый проект")
+                        .help(AppLocalization.string("Новый проект"))
                     }
                     .transition(.asymmetric(
                         insertion: .move(edge: .leading).combined(with: .opacity),
@@ -316,7 +322,7 @@ struct ContentView: View {
             List {
                 DisclosureGroup(isExpanded: $isActiveTasksExpanded) {
                     if activeTasks.isEmpty {
-                        Text("Нет активных задач")
+                        Text(AppLocalization.string("Нет активных задач"))
                             .font(.caption)
                             .foregroundStyle(Color.secondary)
                             .listRowBackground(Color.clear)
@@ -324,13 +330,13 @@ struct ContentView: View {
                         clientGroupRows(activeTasks, isArchived: false)
                     }
                 } label: {
-                    Text("Задачи")
+                    Text(AppLocalization.string("Задачи"))
                         .font(.headline)
                 }
 
                 DisclosureGroup(isExpanded: $isArchivedTasksExpanded) {
                     if archivedTasks.isEmpty {
-                        Text("Архив пуст")
+                        Text(AppLocalization.string("Архив пуст"))
                             .font(.caption)
                             .foregroundStyle(Color.secondary)
                             .listRowBackground(Color.clear)
@@ -338,7 +344,7 @@ struct ContentView: View {
                         clientGroupRows(archivedTasks, isArchived: true)
                     }
                 } label: {
-                    Text("Архив")
+                    Text(AppLocalization.string("Архив"))
                         .font(.headline)
                 }
             }
@@ -352,21 +358,21 @@ struct ContentView: View {
             VStack(spacing: 2) {
 
                 sidebarButton(
-                    title: "История",
+                    title: AppLocalization.string("История"),
                     icon: "clock.arrow.circlepath"
                 ) {
                     historyRequest = HistoryPresentation(project: nil)
                 }
 
                 sidebarButton(
-                    title: "Синхронизация",
+                    title: AppLocalization.string("Синхронизация"),
                     icon: "arrow.triangle.2.circlepath.icloud"
                 ) {
                     showingSync = true
                 }
 
                 sidebarButton(
-                    title: "Клиенты",
+                    title: AppLocalization.string("Клиенты"),
                     icon: "person.2"
                 ) {
 
@@ -375,7 +381,7 @@ struct ContentView: View {
                 }
 
                 sidebarButton(
-                    title: "Настройки",
+                    title: AppLocalization.string("Настройки"),
                     icon: "gearshape"
                 ) {
 
@@ -408,7 +414,7 @@ struct ContentView: View {
 
         return VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 7) {
-                Text("Выбрано: \(selectedTaskIDs.count)")
+                Text(AppLocalization.format("Выбрано: %d", selectedTaskIDs.count))
                     .font(.caption.weight(.semibold))
                     .lineLimit(1)
                 Spacer(minLength: 2)
@@ -420,12 +426,12 @@ struct ContentView: View {
                         isSelectingTasks = true
                     }
                 } label: {
-                    Label(allSelected ? "Снять всё" : "Выбрать всё", systemImage: allSelected ? "checkmark.circle.fill" : "checkmark.circle")
+                    Label(AppLocalization.string(allSelected ? AppLocalization.string("Снять всё") : AppLocalization.string("Выбрать всё")), systemImage: allSelected ? "checkmark.circle.fill" : "checkmark.circle")
                         .labelStyle(.titleAndIcon)
                         .font(.caption)
                 }
                 .buttonStyle(.plain)
-                .help(allSelected ? "Снять всё выделение" : "Выбрать все проекты")
+                .help(AppLocalization.string(allSelected ? AppLocalization.string("Снять всё выделение") : AppLocalization.string("Выбрать все проекты")))
             }
 
             HStack(spacing: 10) {
@@ -436,38 +442,38 @@ struct ContentView: View {
                         .frame(width: 26, height: 22)
                 }
                 .tint(.red)
-                .help("Удалить выбранные проекты")
+                .help(AppLocalization.string("Удалить выбранные проекты"))
 
                 if allUnpaid {
                     Button { setSelectedTasksPaid(true) } label: {
                         Image(systemName: "checkmark.seal")
                             .frame(width: 26, height: 22)
                     }
-                    .help("Переместить в оплаченные")
+                    .help(AppLocalization.string("Переместить в оплаченные"))
                 } else if allPaid {
                     Button { setSelectedTasksPaid(false) } label: {
                         Image(systemName: "arrow.uturn.backward")
                             .frame(width: 26, height: 22)
                     }
-                    .help("Вернуть в неоплаченные")
+                    .help(AppLocalization.string("Вернуть в неоплаченные"))
                 }
 
                 Spacer(minLength: 0)
 
                 if allPaid || allUnpaid {
                     Menu {
-                        Button("Отдельные PDF в папку…", systemImage: "doc.on.doc") {
+                        Button(AppLocalization.string("Отдельные PDF в папку…"), systemImage: "doc.on.doc") {
                             exportSelectedTasksSeparately()
                         }
-                        Button("Один общий PDF…", systemImage: "doc.richtext") {
+                        Button(AppLocalization.string("Один общий PDF…"), systemImage: "doc.richtext") {
                             exportCombinedSelectedTasks()
                         }
                     } label: {
-                        Label("Экспорт", systemImage: "arrow.down.doc")
+                        Label(AppLocalization.string("Экспорт"), systemImage: "arrow.down.doc")
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(.accentColor)
-                    .help("Экспорт отчётов")
+                    .help(AppLocalization.string("Экспорт отчётов"))
                 }
             }
             .buttonStyle(.bordered)
@@ -617,9 +623,9 @@ struct ContentView: View {
         guard !selectedTasks.isEmpty else { return }
 
         let panel = NSOpenPanel()
-        panel.title = "Выберите папку для отчётов"
-        panel.prompt = "Сохранить отчёты"
-        panel.message = "Для каждого выбранного проекта будет создан отдельный PDF-файл."
+        panel.title = AppLocalization.string("Выберите папку для отчётов")
+        panel.prompt = AppLocalization.string("Сохранить отчёты")
+        panel.message = AppLocalization.string("Для каждого выбранного проекта будет создан отдельный PDF-файл.")
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
@@ -639,8 +645,8 @@ struct ContentView: View {
                     reports: [(task: task, entries: taskEntries)],
                     clients: clients,
                     periodTitle: DashboardReportRenderer.workPeriodTextForExport(taskEntries),
-                    clientTitle: task.client?.name ?? "Без клиента",
-                    paymentTitle: "Все записи"
+                    clientTitle: task.client?.name ?? AppLocalization.string("Без клиента"),
+                    paymentTitle: AppLocalization.string("Все записи")
                 )
                 guard !data.isEmpty else {
                     throw NSError(
@@ -648,7 +654,7 @@ struct ContentView: View {
                         code: 1,
                         userInfo: [
                             NSLocalizedDescriptionKey:
-                                "Не удалось создать отчёт для проекта «\(task.name)»."
+                                AppLocalization.format("Не удалось создать отчёт для проекта «%@».", task.name)
                         ]
                     )
                 }
@@ -672,9 +678,9 @@ struct ContentView: View {
                 )
             }
 
-            syncMessage = "Создано отдельных отчётов: \(selectedTasks.count)."
+            syncMessage = AppLocalization.format("Создано отдельных отчётов: %d.", selectedTasks.count)
         } catch {
-            bulkActionWarning = "Не удалось сохранить отчёты: \(error.localizedDescription)"
+            bulkActionWarning = AppLocalization.format("Не удалось сохранить отчёты: %@", error.localizedDescription)
             showingActiveSessionWarning = true
         }
     }
@@ -690,14 +696,14 @@ struct ContentView: View {
             reports: projectReports,
             clients: clients,
             periodTitle: DashboardReportRenderer.workPeriodTextForExport(allEntries),
-            clientTitle: "Все клиенты",
-            paymentTitle: "Все записи"
+            clientTitle: AppLocalization.string("Все клиенты"),
+            paymentTitle: AppLocalization.string("Все записи")
         )
 
         guard !data.isEmpty,
               let pdf = PDFDocument(data: data),
               pdf.pageCount > 0 else {
-            bulkActionWarning = "Не удалось сформировать общий PDF-отчёт."
+            bulkActionWarning = AppLocalization.string("Не удалось сформировать общий PDF-отчёт.")
             showingActiveSessionWarning = true
             return
         }
@@ -777,7 +783,7 @@ struct ContentView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(selectedTaskIDs.contains(task.persistentModelID) ? "Снять выделение" : "Выбрать проект")
+                .help(AppLocalization.string(selectedTaskIDs.contains(task.persistentModelID) ? AppLocalization.string("Снять выделение") : AppLocalization.string("Выбрать проект")))
                 .padding(.trailing, 7)
                 .transition(.move(edge: .trailing).combined(with: .opacity))
             }
@@ -798,31 +804,31 @@ struct ContentView: View {
                 selectedTaskID = task.persistentModelID
                 editingTask = task
             } label: {
-                Label("Изменить", systemImage: "pencil")
+                Label(AppLocalization.string("Изменить"), systemImage: "pencil")
             }
             Button {
                 historyRequest = HistoryPresentation(project: task)
             } label: {
-                Label("История проекта", systemImage: "clock.arrow.circlepath")
+                Label(AppLocalization.string("История проекта"), systemImage: "clock.arrow.circlepath")
             }
             if isArchived {
                 Button {
                     restoreTask(task)
                 } label: {
-                    Label("Вернуть из архива", systemImage: "arrow.uturn.backward")
+                    Label(AppLocalization.string("Вернуть из архива"), systemImage: "arrow.uturn.backward")
                 }
             } else {
                 Button {
                     requestPayment(task)
                 } label: {
-                    Label("Отметить оплаченным", systemImage: "checkmark.circle")
+                    Label(AppLocalization.string("Отметить оплаченным"), systemImage: "checkmark.circle")
                 }
             }
             Button(role: .destructive) {
                 taskToDelete = task
                 showingDeleteConfirmation = true
             } label: {
-                Label("Удалить", systemImage: "trash")
+                Label(AppLocalization.string("Удалить"), systemImage: "trash")
             }
         }
         .animation(.snappy(duration: 0.22), value: isSelectingTasks)
@@ -840,7 +846,7 @@ struct ContentView: View {
         }
 
         isSyncing = true
-        syncMessage = "Выполняется синхронизация…"
+        syncMessage = AppLocalization.string("Выполняется синхронизация…")
 
         do {
 
@@ -849,15 +855,16 @@ struct ContentView: View {
                 folderURL: folderURL
             )
 
-            syncMessage =
-                "Готово: \(result.clientsCount) клиентов, " +
-                "\(result.tasksCount) проектов, " +
-                "\(result.entriesCount) записей"
+            syncMessage = AppLocalization.format(
+                "Готово: %d клиентов, %d проектов, %d записей",
+                result.clientsCount,
+                result.tasksCount,
+                result.entriesCount
+            )
 
         } catch {
 
-            syncMessage =
-                "Ошибка синхронизации: \(error.localizedDescription)"
+            syncMessage = AppLocalization.format("Ошибка синхронизации: %@", error.localizedDescription)
         }
 
         isSyncing = false
@@ -866,16 +873,21 @@ struct ContentView: View {
     private func restoreSyncBackup(_ backupID: String) {
         guard let folderURL = syncFolderManager.folderURL, !isSyncing else { return }
         isSyncing = true
-        syncMessage = "Восстанавливаем выбранную резервную копию…"
+        syncMessage = AppLocalization.string("Восстанавливаем выбранную резервную копию…")
         do {
             let result = try SyncService().restoreFromBackup(
                 backupID,
                 context: modelContext,
                 folderURL: folderURL
             )
-            syncMessage = "Восстановлено: \(result.clientsCount) клиентов, \(result.tasksCount) проектов, \(result.entriesCount) записей. Текущее состояние сохранено отдельной копией."
+            syncMessage = AppLocalization.format(
+                "Восстановлено: %d клиентов, %d проектов, %d записей. Текущее состояние сохранено отдельной копией.",
+                result.clientsCount,
+                result.tasksCount,
+                result.entriesCount
+            )
         } catch {
-            syncMessage = "Ошибка восстановления: \(error.localizedDescription)"
+            syncMessage = AppLocalization.format("Ошибка восстановления: %@", error.localizedDescription)
         }
         isSyncing = false
     }
@@ -940,7 +952,7 @@ struct ContentView: View {
 
             if task.isPaid {
 
-                Text("Оплачено")
+                Text(AppLocalization.string("Оплачено"))
                     .font(.system(size: 9, weight: .medium))
                     .foregroundStyle(Color.green)
                     .padding(.horizontal, 6)
@@ -1099,16 +1111,16 @@ struct ContentView: View {
                         spacing: 4
                     ) {
 
-                        Text(
+                        Text(AppLocalization.string(
                             timerService.startDate != nil
-                            ? "Таймер запущен на проекте:"
-                            : "Готов к работе"
-                        )
+                            ? AppLocalization.string("Таймер запущен на проекте:")
+                            : AppLocalization.string("Готов к работе")
+                        ))
                         .font(.headline)
 
                         Text(
                             displayedTask?.name
-                            ?? "Задача не выбрана"
+                            ?? AppLocalization.string("Задача не выбрана")
                         )
                         .font(.title3)
                         .lineLimit(2)
@@ -1140,7 +1152,7 @@ struct ContentView: View {
 
                     Text(
                         displayedTask?.client?.name
-                        ?? "Без клиента"
+                        ?? AppLocalization.string("Без клиента")
                     )
                     .font(.caption)
                     .foregroundStyle(
@@ -1188,13 +1200,13 @@ struct ContentView: View {
                     height: 8
                 )
 
-            Text(
+            Text(AppLocalization.string(
                 timerService.isRunning
-                ? "Работает"
+                ? AppLocalization.string("Работает")
                 : timerService.startDate != nil
-                ? "Пауза"
-                : "Остановлен"
-            )
+                ? AppLocalization.string("Пауза")
+                : AppLocalization.string("Остановлен")
+            ))
             .font(
                 .caption.weight(.medium)
             )
@@ -1218,11 +1230,13 @@ struct ContentView: View {
             } label: {
 
                 Label(
-                    timerService.isRunning
-                    ? "Пауза"
-                    : timerService.startDate != nil
-                    ? "Продолжить"
-                    : "Старт",
+                    AppLocalization.string(
+                        timerService.isRunning
+                        ? AppLocalization.string("Пауза")
+                        : timerService.startDate != nil
+                        ? AppLocalization.string("Продолжить")
+                        : AppLocalization.string("Старт")
+                    ),
                     systemImage:
                         timerService.isRunning
                         ? "pause.fill"
@@ -1245,7 +1259,7 @@ struct ContentView: View {
                 } label: {
 
                     Label(
-                        "Стоп",
+                        AppLocalization.string("Стоп"),
                         systemImage: "stop.fill"
                     )
                 }
@@ -1261,7 +1275,7 @@ struct ContentView: View {
 
                 }
                 .buttonStyle(.bordered)
-                .help("Отменить текущую сессию")
+                .help(AppLocalization.string("Отменить текущую сессию"))
             }
         }
     }
@@ -1298,7 +1312,7 @@ struct ContentView: View {
 
                     Text(
                         selectedTask?.name
-                        ?? "Привет!"
+                        ?? AppLocalization.string("Привет!")
                     )
                     .font(
                         .title2.weight(.semibold)
@@ -1317,7 +1331,7 @@ struct ContentView: View {
                             }
 
                             Text(
-                                "\(MoneyFormatting.format(task.hourlyRate, suffix: task.client?.currencySuffix ?? "₽"))/ч"
+                                AppLocalization.format("%@/ч", MoneyFormatting.format(task.hourlyRate, suffix: task.client?.currencySuffix ?? "₽"))
                             )
                         }
                         .font(.subheadline.weight(.medium))
@@ -1326,7 +1340,7 @@ struct ContentView: View {
                     } else {
 
                         Text(
-                            "Выбери или добавь задачу в списке слева"
+                            AppLocalization.string("Выбери или добавь задачу в списке слева")
                         )
                         .font(.subheadline)
                         .foregroundStyle(Color.secondary)
@@ -1349,7 +1363,7 @@ struct ContentView: View {
                         if task.isPaid {
 
                             Label(
-                                "Оплачено",
+                                AppLocalization.string("Оплачено"),
                                 systemImage: "checkmark.seal.fill"
                             )
                             .font(.caption.weight(.medium))
@@ -1362,7 +1376,7 @@ struct ContentView: View {
                             } label: {
 
                                 Label(
-                                    "Вернуть в задачи",
+                                    AppLocalization.string("Вернуть в задачи"),
                                     systemImage: "arrow.uturn.backward"
                                 )
                             }
@@ -1377,7 +1391,7 @@ struct ContentView: View {
                             } label: {
 
                                 Label(
-                                    "Отметить оплаченным",
+                                    AppLocalization.string("Отметить оплаченным"),
                                     systemImage: "checkmark.circle"
                                 )
                             }
@@ -1387,10 +1401,10 @@ struct ContentView: View {
                         Button {
                             exportSelectedTaskReport()
                         } label: {
-                            Label("Экспорт отчёта", systemImage: "arrow.down.doc")
+                            Label(AppLocalization.string("Экспорт отчёта"), systemImage: "arrow.down.doc")
                         }
                         .buttonStyle(.bordered)
-                        .help("Экспортировать PDF-отчёт по выбранной задаче")
+                        .help(AppLocalization.string("Экспортировать PDF-отчёт по выбранной задаче"))
                     }
                 }
             }
@@ -1421,16 +1435,16 @@ struct ContentView: View {
                     spacing: 3
                 ) {
 
-                    Text(selectedTask == nil ? "Общая сводка" : "За всё время")
+                    Text(AppLocalization.string(selectedTask == nil ? AppLocalization.string("Общая сводка") : AppLocalization.string("За всё время")))
                     .font(
                         .title3.weight(.semibold)
                     )
 
-                    Text(
+                    Text(AppLocalization.string(
                         selectedTask == nil
-                        ? "Все проекты"
-                        : "Итоги по выбранному проекту"
-                    )
+                        ? AppLocalization.string("Все проекты")
+                        : AppLocalization.string("Итоги по выбранному проекту")
+                    ))
                     .font(.caption)
                     .foregroundStyle(Color.secondary)
                 }
@@ -1441,19 +1455,19 @@ struct ContentView: View {
             HStack(spacing: 12) {
 
                 DashboardStat(
-                    title: "Время",
+                    title: AppLocalization.string("Время"),
                     value: totalDurationFormatted,
                     icon: "clock"
                 )
 
                 DashboardStat(
-                    title: "Заработано",
+                    title: AppLocalization.string("Заработано"),
                     value: selectedTask == nil ? MoneyFormatting.groupedTotal(entries: dashboardEntries, clients: clients) : MoneyFormatting.format(totalCost, suffix: selectedTask?.client?.currencySuffix ?? "₽"),
                     icon: "banknote"
                 )
 
                 DashboardStat(
-                    title: "Записей",
+                    title: AppLocalization.string("Записей"),
                     value: "\(dashboardEntries.count)",
                     icon: "list.bullet"
                 )
@@ -1475,7 +1489,7 @@ struct ContentView: View {
                     spacing: 3
                 ) {
 
-                    Text(selectedTask == nil ? "Последние записи" : "Последние записи проекта")
+                    Text(AppLocalization.string(selectedTask == nil ? AppLocalization.string("Последние записи") : AppLocalization.string("Последние записи проекта")))
                         .font(.title3.weight(.semibold))
                 }
 
@@ -1485,7 +1499,7 @@ struct ContentView: View {
                     Button {
                         historyRequest = HistoryPresentation(project: task)
                     } label: {
-                        Label("Показать всю историю проекта", systemImage: "clock.arrow.circlepath")
+                        Label(AppLocalization.string("Показать всю историю проекта"), systemImage: "clock.arrow.circlepath")
                     }
                     .buttonStyle(.bordered)
                 }
@@ -1495,8 +1509,8 @@ struct ContentView: View {
 
                 Text(
                     selectedTask == nil
-                    ? "Здесь появятся сохранённые рабочие сессии."
-                    : "У выбранной задачи пока нет сохранённых сессий."
+                    ? AppLocalization.string("Здесь появятся сохранённые рабочие сессии.")
+                    : AppLocalization.string("У выбранной задачи пока нет сохранённых сессий.")
                 )
                 .font(.subheadline)
                 .foregroundStyle(
@@ -1554,7 +1568,7 @@ struct ContentView: View {
 
                     if entry.task?.isPaid == true {
 
-                        Text("Оплачено")
+                        Text(AppLocalization.string("Оплачено"))
                             .font(.system(size: 9, weight: .medium))
                             .foregroundStyle(Color.green)
                             .padding(.horizontal, 6)
@@ -1715,7 +1729,7 @@ struct ContentView: View {
         let hours = seconds / 3600
         let minutes = (seconds % 3600) / 60
 
-        return "\(hours) ч \(minutes) мин"
+        return AppLocalization.format("%d ч %d мин", hours, minutes)
     }
 
     private var todayDuration: TimeInterval {
@@ -1746,7 +1760,7 @@ struct ContentView: View {
         let minutes =
             (seconds % 3600) / 60
 
-        return "\(hours) ч \(minutes) мин"
+        return AppLocalization.format("%d ч %d мин", hours, minutes)
     }
 
     // MARK: - Timer
@@ -2020,8 +2034,8 @@ struct ContentView: View {
             reports: [(task: task, entries: taskEntries)],
             clients: clients,
             periodTitle: DashboardReportRenderer.workPeriodTextForExport(taskEntries),
-            clientTitle: task.client?.name ?? "Без клиента",
-            paymentTitle: "Все записи"
+            clientTitle: task.client?.name ?? AppLocalization.string("Без клиента"),
+            paymentTitle: AppLocalization.string("Все записи")
         )
 
         reportDocument =
@@ -2074,6 +2088,7 @@ struct ContentView: View {
 
         date.formatted(
             .dateTime
+                .locale(AppLocalization.locale)
                 .day()
                 .month()
                 .hour()
@@ -2085,6 +2100,8 @@ struct ContentView: View {
 // MARK: - Dashboard Stat
 
 struct DashboardStat: View {
+    @ObservedObject private var localizationSettings = AppSettings.shared
+
 
     let title: String
     let value: String
@@ -2102,7 +2119,7 @@ struct DashboardStat: View {
                     Color.secondary
                 )
 
-            Text(title)
+            Text(AppLocalization.string(title))
                 .font(.caption)
                 .foregroundStyle(
                     Color.secondary
@@ -2130,6 +2147,8 @@ struct DashboardStat: View {
 // MARK: - New Task
 
 struct NewTaskView: View {
+    @ObservedObject private var localizationSettings = AppSettings.shared
+
 
     @Environment(\.dismiss)
     private var dismiss
@@ -2153,9 +2172,9 @@ struct NewTaskView: View {
         ) {
 
             editorHeader(
-                title: "Новая задача",
+                title: AppLocalization.string("Новая задача"),
                 subtitle:
-                    "Создайте рабочую задачу и укажите её ставку.",
+                    AppLocalization.string("Создайте рабочую задачу и укажите её ставку."),
                 onClose: { dismiss() }
             )
 
@@ -2167,19 +2186,19 @@ struct NewTaskView: View {
             ) {
 
                 editorField(
-                    title: "Название",
+                    title: AppLocalization.string("Название"),
                     icon: "textformat"
                 ) {
 
                     TextField(
-                        "Например, презентация для клиента",
+                        AppLocalization.string("Например, презентация для клиента"),
                         text: $name
                     )
                     .textFieldStyle(.roundedBorder)
                 }
 
                 editorField(
-                    title: "Клиент",
+                    title: AppLocalization.string("Клиент"),
                     icon: "person"
                 ) {
 
@@ -2190,7 +2209,7 @@ struct NewTaskView: View {
 
                         Menu {
 
-                            Button("Без клиента") {
+                            Button(AppLocalization.string("Без клиента")) {
 
                                 selectedClient = nil
 
@@ -2234,7 +2253,7 @@ struct NewTaskView: View {
 
                                 Text(
                                     selectedClient?.name
-                                    ?? "Без клиента"
+                                    ?? AppLocalization.string("Без клиента")
                                 )
                                 .lineLimit(1)
                                 .truncationMode(.tail)
@@ -2334,7 +2353,7 @@ struct NewTaskView: View {
                             height: 28
                         )
                         .contentShape(Rectangle())
-                        .help("Добавить нового клиента")
+                        .help(AppLocalization.string("Добавить нового клиента"))
                     }
                     .frame(
                         width: 335,
@@ -2344,7 +2363,7 @@ struct NewTaskView: View {
                 }
 
                 editorField(
-                    title: "Ставка",
+                    title: AppLocalization.string("Ставка"),
                     icon: "banknote"
                 ) {
 
@@ -2356,7 +2375,7 @@ struct NewTaskView: View {
                         )
                         .textFieldStyle(.roundedBorder)
 
-                        Text("\(selectedClient?.currencySuffix ?? "₽") / час")
+                        Text(AppLocalization.format("%@ / час", selectedClient?.currencySuffix ?? "₽"))
                             .foregroundStyle(
                                 Color.secondary
                             )
@@ -2370,8 +2389,8 @@ struct NewTaskView: View {
             Divider()
 
             editorButtons(
-                cancelTitle: "Отмена",
-                confirmTitle: "Создать",
+                cancelTitle: AppLocalization.string("Отмена"),
+                confirmTitle: AppLocalization.string("Создать"),
                 confirmDisabled:
                     name
                         .trimmingCharacters(
@@ -2411,7 +2430,7 @@ struct NewTaskView: View {
         ) {
 
             ClientEditorView(
-                title: "Новый клиент"
+                title: AppLocalization.string("Новый клиент")
             ) { client in
 
                 selectedClient = client
@@ -2491,6 +2510,8 @@ struct NewTaskView: View {
 // MARK: - Edit Task
 
 struct EditTaskView: View {
+    @ObservedObject private var localizationSettings = AppSettings.shared
+
 
     @Environment(\.dismiss)
     private var dismiss
@@ -2540,9 +2561,9 @@ struct EditTaskView: View {
         ) {
 
             editorHeader(
-                title: "Изменить задачу",
+                title: AppLocalization.string("Изменить задачу"),
                 subtitle:
-                    "Измените название, клиента или ставку.",
+                    AppLocalization.string("Измените название, клиента или ставку."),
                 onClose: { dismiss() }
             )
 
@@ -2554,25 +2575,25 @@ struct EditTaskView: View {
             ) {
 
                 editorField(
-                    title: "Название",
+                    title: AppLocalization.string("Название"),
                     icon: "textformat"
                 ) {
 
                     TextField(
-                        "Название задачи",
+                        AppLocalization.string("Название задачи"),
                         text: $name
                     )
                     .textFieldStyle(.roundedBorder)
                 }
 
                 editorField(
-                    title: "Клиент",
+                    title: AppLocalization.string("Клиент"),
                     icon: "person"
                 ) {
 
                     HStack(spacing: 8) {
                         Menu {
-                            Button("Без клиента") { selectedClient = nil }
+                            Button(AppLocalization.string("Без клиента")) { selectedClient = nil }
                             if !clients.isEmpty { Divider() }
                             ForEach(clients) { client in
                                 Button {
@@ -2587,7 +2608,7 @@ struct EditTaskView: View {
                             }
                         } label: {
                             HStack {
-                                Text(selectedClient?.name ?? "Без клиента")
+                                Text(selectedClient?.name ?? AppLocalization.string("Без клиента"))
                                     .lineLimit(1)
                                 Spacer()
                                 Image(systemName: "chevron.up.chevron.down")
@@ -2612,12 +2633,12 @@ struct EditTaskView: View {
                                 .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.secondary.opacity(0.22), lineWidth: 1))
                         }
                         .buttonStyle(.plain)
-                        .help("Добавить нового клиента")
+                        .help(AppLocalization.string("Добавить нового клиента"))
                     }
                 }
 
                 editorField(
-                    title: "Ставка",
+                    title: AppLocalization.string("Ставка"),
                     icon: "banknote"
                 ) {
 
@@ -2629,7 +2650,7 @@ struct EditTaskView: View {
                         )
                         .textFieldStyle(.roundedBorder)
 
-                        Text("\(selectedClient?.currencySuffix ?? "₽") / час")
+                        Text(AppLocalization.format("%@ / час", selectedClient?.currencySuffix ?? "₽"))
                             .foregroundStyle(
                                 Color.secondary
                             )
@@ -2643,8 +2664,8 @@ struct EditTaskView: View {
             Divider()
 
             editorButtons(
-                cancelTitle: "Отмена",
-                confirmTitle: "Сохранить",
+                cancelTitle: AppLocalization.string("Отмена"),
+                confirmTitle: AppLocalization.string("Сохранить"),
                 confirmDisabled:
                     name
                         .trimmingCharacters(
@@ -2667,7 +2688,7 @@ struct EditTaskView: View {
             height: 390
         )
                 .sheet(isPresented: $showingNewClient) {
-            ClientEditorView(title: "Новый клиент") { client in
+            ClientEditorView(title: AppLocalization.string("Новый клиент")) { client in
                 selectedClient = client
             }
         }
@@ -2796,12 +2817,12 @@ private func editorHeader(
             spacing: 3
         ) {
 
-            Text(title)
+            Text(AppLocalization.string(title))
                 .font(
                     .title3.weight(.semibold)
                 )
 
-            Text(subtitle)
+            Text(AppLocalization.string(subtitle))
                 .font(.caption)
                 .foregroundStyle(
                     Color.secondary
@@ -2818,7 +2839,7 @@ private func editorHeader(
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("Закрыть")
+        .help(AppLocalization.string("Закрыть"))
     }
     .padding(20)
 }
@@ -2925,7 +2946,7 @@ enum DashboardReportRenderer {
     private static let margin: CGFloat = 40
     private static let bottomMargin: CGFloat = 55
 
-    private static let locale = Locale(identifier: "ru_RU")
+    private static var locale: Locale { AppLocalization.locale }
 
     // MARK: - Text
 
@@ -3056,7 +3077,7 @@ enum DashboardReportRenderer {
         let formatter = DateFormatter()
         formatter.locale = locale
         formatter.timeZone = .current
-        formatter.dateFormat = "dd.MM.yyyy"
+        formatter.dateFormat = AppLocalization.languageCode == "en" ? "MM/dd/yyyy" : "dd.MM.yyyy"
 
         return formatter
     }
@@ -3068,7 +3089,7 @@ enum DashboardReportRenderer {
     private static func workPeriodText(for entries: [TimeEntry], fallback: String? = nil) -> String {
         guard let first = entries.map(\.startDate).min(),
               let last = entries.map(\.startDate).max() else {
-            return fallback ?? "Нет записей"
+            return fallback ?? AppLocalization.string("Нет записей")
         }
         let formatter = makeDateFormatter()
         let start = formatter.string(from: first)
@@ -3293,7 +3314,7 @@ enum DashboardReportRenderer {
             let duration = report.entries.reduce(0.0) { $0 + $1.duration }
             let amount = report.entries.reduce(0.0) { $0 + $1.cost }
             return SummaryRow(
-                clientName: report.task.client?.name ?? "Без клиента",
+                clientName: report.task.client?.name ?? AppLocalization.string("Без клиента"),
                 projectName: report.task.name,
                 duration: duration,
                 amount: amount,
@@ -3317,7 +3338,7 @@ enum DashboardReportRenderer {
             let totalMinutes = Int(seconds) / 60
             let hours = totalMinutes / 60
             let minutes = totalMinutes % 60
-            return "\(hours) ч \(minutes) мин"
+            return AppLocalization.format("%d ч %d мин", hours, minutes)
         }
 
         // Paginate using the capacity that also leaves room for the final
@@ -3357,8 +3378,8 @@ enum DashboardReportRenderer {
 
             if isFirst {
                 drawBrandWordmark(at: CGPoint(x: margin, y: pageHeight - 54), in: context)
-                drawText("Общая сводка по проектам", at: CGPoint(x: margin, y: pageHeight - 78), attributes: subtitleAttributes, in: context)
-                drawText("Период работ: \(periodText)", at: CGPoint(x: margin, y: pageHeight - 101), attributes: [
+                drawText(AppLocalization.string("Общая сводка по проектам"), at: CGPoint(x: margin, y: pageHeight - 78), attributes: subtitleAttributes, in: context)
+                drawText(AppLocalization.format("Период работ: %@", periodText), at: CGPoint(x: margin, y: pageHeight - 101), attributes: [
                     .font: NSFont.systemFont(ofSize: 8),
                     .foregroundColor: NSColor(calibratedWhite: 0.65, alpha: 1)
                 ], in: context)
@@ -3367,21 +3388,21 @@ enum DashboardReportRenderer {
                 let cardHeight: CGFloat = 58
                 let cardGap: CGFloat = 12
                 let cardWidth = (pageWidth - margin * 2 - cardGap * 2) / 3
-                drawSummaryCard(title: "ОБЩЕЕ ВРЕМЯ", value: durationString(totalDuration), x: margin, y: cardY, width: cardWidth, height: cardHeight, accentColor: .systemRed, in: context)
-                drawSummaryCard(title: "ПРОЕКТОВ", value: "\(reports.count)", x: margin + cardWidth + cardGap, y: cardY, width: cardWidth, height: cardHeight, accentColor: .systemRed, in: context)
-                drawSummaryCard(title: "ЗАПИСЕЙ", value: "\(totalEntries)", x: margin + (cardWidth + cardGap) * 2, y: cardY, width: cardWidth, height: cardHeight, accentColor: .systemRed, in: context)
+                drawSummaryCard(title: AppLocalization.string("ОБЩЕЕ ВРЕМЯ"), value: durationString(totalDuration), x: margin, y: cardY, width: cardWidth, height: cardHeight, accentColor: .systemRed, in: context)
+                drawSummaryCard(title: AppLocalization.string("ПРОЕКТОВ"), value: "\(reports.count)", x: margin + cardWidth + cardGap, y: cardY, width: cardWidth, height: cardHeight, accentColor: .systemRed, in: context)
+                drawSummaryCard(title: AppLocalization.string("ЗАПИСЕЙ"), value: "\(totalEntries)", x: margin + (cardWidth + cardGap) * 2, y: cardY, width: cardWidth, height: cardHeight, accentColor: .systemRed, in: context)
             } else {
-                drawText("ОБЩАЯ СВОДКА ПО ПРОЕКТАМ", at: CGPoint(x: margin, y: pageHeight - 48), attributes: [
+                drawText(AppLocalization.string("ОБЩАЯ СВОДКА ПО ПРОЕКТАМ"), at: CGPoint(x: margin, y: pageHeight - 48), attributes: [
                     .font: NSFont.systemFont(ofSize: 10, weight: .bold),
                     .foregroundColor: NSColor.white
                 ], in: context)
-                drawText("Продолжение", at: CGPoint(x: margin, y: pageHeight - 64), attributes: subtitleAttributes, in: context)
+                drawText(AppLocalization.string("Продолжение"), at: CGPoint(x: margin, y: pageHeight - 64), attributes: subtitleAttributes, in: context)
             }
 
             var y: CGFloat = isFirst ? pageHeight - 235 : pageHeight - 105
-            drawText("КЛИЕНТ / ПРОЕКТ", at: CGPoint(x: margin, y: y), attributes: sectionAttributes, in: context)
-            drawText("ВРЕМЯ", at: CGPoint(x: 390, y: y), attributes: sectionAttributes, in: context)
-            drawText("СТОИМОСТЬ", at: CGPoint(x: 465, y: y), attributes: sectionAttributes, in: context)
+            drawText(AppLocalization.string("КЛИЕНТ / ПРОЕКТ"), at: CGPoint(x: margin, y: y), attributes: sectionAttributes, in: context)
+            drawText(AppLocalization.string("ВРЕМЯ"), at: CGPoint(x: 390, y: y), attributes: sectionAttributes, in: context)
+            drawText(AppLocalization.string("СТОИМОСТЬ"), at: CGPoint(x: 465, y: y), attributes: sectionAttributes, in: context)
             y -= 13
             drawLine(from: CGPoint(x: margin, y: y), to: CGPoint(x: pageWidth - margin, y: y), color: NSColor(calibratedWhite: 0.82, alpha: 1), width: 0.8, in: context)
             y -= 21
@@ -3429,7 +3450,7 @@ enum DashboardReportRenderer {
                     .foregroundColor: NSColor(calibratedWhite: 0.48, alpha: 1)
                 ]
                 let tableRightEdge = pageWidth - margin
-                drawRightAlignedText("ОБЩАЯ СТОИМОСТЬ", rightEdge: tableRightEdge, y: y, attributes: totalLabelAttributes, in: context)
+                drawRightAlignedText(AppLocalization.string("ОБЩАЯ СТОИМОСТЬ"), rightEdge: tableRightEdge, y: y, attributes: totalLabelAttributes, in: context)
                 let valueY = y - 29
                 let sortedCurrencies = totalsByCurrency.keys.sorted()
                 for (index, suffix) in sortedCurrencies.enumerated() {
@@ -3538,7 +3559,7 @@ enum DashboardReportRenderer {
         let totalDuration = sortedEntries.reduce(0.0) { $0 + $1.duration }
         let hours = Int(totalDuration) / 3600
         let minutes = (Int(totalDuration) % 3600) / 60
-        let durationText = "\(hours) ч \(minutes) мин"
+        let durationText = AppLocalization.format("%d ч %d мин", hours, minutes)
 
         // The filtered-history report uses the application's brand red,
         // independent of individual client colors.
@@ -3610,11 +3631,11 @@ enum DashboardReportRenderer {
                 let representativeEntry = projectEntries.first
                 let projectName = representativeEntry?.task?.name ?? representativeEntry?.taskName ?? projectKey
                 let matchingTask = representativeEntry?.task ?? tasks.first(where: {
-                    $0.name == projectName && ($0.client?.name ?? "Без клиента") == group.name
+                    $0.name == projectName && ($0.client?.name ?? AppLocalization.string("Без клиента")) == group.name
                 })
                 let projectRate = matchingTask?.hourlyRate ?? 0
                 let projectCurrency = matchingTask?.client?.currencySuffix ?? group.client?.currencySuffix ?? "₽"
-                let rateText = "\(currency(projectRate, suffix: projectCurrency))/ч"
+                let rateText = AppLocalization.format("%@/ч", currency(projectRate, suffix: projectCurrency))
                 blocks.append(.project(name: projectName, rate: rateText))
                 for entry in projectEntries {
                     let layout = makeEntryLayout(entry: entry, index: rowIndex)
@@ -3633,7 +3654,7 @@ enum DashboardReportRenderer {
             }.joined(separator: "  ·  ")
             blocks.append(.clientTotal(
                 name: group.name,
-                duration: "\(totalHours) ч \(totalMinutes) мин",
+                duration: AppLocalization.format("%d ч %d мин", totalHours, totalMinutes),
                 amount: clientAmount.isEmpty ? "—" : clientAmount
             ))
         }
@@ -3733,7 +3754,7 @@ enum DashboardReportRenderer {
 
             if pageIndex == 0 {
                 drawHistoryHeader(
-                    title: task?.name ?? "История рабочего времени",
+                    title: task?.name ?? AppLocalization.string("История рабочего времени"),
                     periodTitle: workPeriodText(for: sortedEntries, fallback: periodTitle),
                     clientTitle: clientTitle,
                     paymentTitle: paymentTitle,
@@ -3750,7 +3771,7 @@ enum DashboardReportRenderer {
             var currentY = pageIndex == 0 ? firstRowsY : nextRowsY
 
             if pages[pageIndex].isEmpty {
-                drawText("Записей за выбранный период нет", at: CGPoint(x: margin, y: currentY - 4), attributes: bodyAttributes, in: context)
+                drawText(AppLocalization.string("Записей за выбранный период нет"), at: CGPoint(x: margin, y: currentY - 4), attributes: bodyAttributes, in: context)
             } else {
                 for block in pages[pageIndex] {
                     switch block {
@@ -3807,7 +3828,7 @@ enum DashboardReportRenderer {
                         )
                         // Naming the client in the subtotal makes it unambiguous even across a page break.
                         let subtotalCenterY = currentY - 12
-                        drawVerticallyCenteredText("ИТОГО · \(name)", x: 50, centerY: subtotalCenterY, attributes: [
+                        drawVerticallyCenteredText(AppLocalization.format("ИТОГО · %@", name), x: 50, centerY: subtotalCenterY, attributes: [
                             .font: NSFont.systemFont(ofSize: 8, weight: .bold),
                             .foregroundColor: NSColor(calibratedWhite: 0.28, alpha: 1)
                         ], in: context)
@@ -3870,8 +3891,8 @@ enum DashboardReportRenderer {
         context.fill(CGRect(x: 0, y: pageHeight - 125, width: 6, height: 125))
 
         drawBrandWordmark(at: CGPoint(x: margin, y: pageHeight - 56), in: context)
-        drawText("Подробная детализация выполненных работ", at: CGPoint(x: margin, y: pageHeight - 79), attributes: subtitleAttributes, in: context)
-        drawText("Период работ: \(periodTitle)", at: CGPoint(x: margin, y: pageHeight - 102), attributes: [
+        drawText(AppLocalization.string("Подробная детализация выполненных работ"), at: CGPoint(x: margin, y: pageHeight - 79), attributes: subtitleAttributes, in: context)
+        drawText(AppLocalization.format("Период работ: %@", periodTitle), at: CGPoint(x: margin, y: pageHeight - 102), attributes: [
             .font: NSFont.systemFont(ofSize: 8),
             .foregroundColor: NSColor(calibratedWhite: 0.62, alpha: 1)
         ], in: context)
@@ -3880,9 +3901,9 @@ enum DashboardReportRenderer {
         let cardHeight: CGFloat = 64
         let cardGap: CGFloat = 12
         let cardWidth = (pageWidth - margin * 2 - cardGap * 2) / 3
-        drawSummaryCard(title: "ОБЩЕЕ ВРЕМЯ", value: durationText, x: margin, y: cardY, width: cardWidth, height: cardHeight, accentColor: accentColor, in: context)
-        drawSummaryCard(title: "ЗАПИСЕЙ", value: "\(entryCount)", x: margin + cardWidth + cardGap, y: cardY, width: cardWidth, height: cardHeight, accentColor: accentColor, in: context)
-        drawSummaryCard(title: "ИТОГО", value: totalText, x: margin + (cardWidth + cardGap) * 2, y: cardY, width: cardWidth, height: cardHeight, accentColor: accentColor, in: context)
+        drawSummaryCard(title: AppLocalization.string("ОБЩЕЕ ВРЕМЯ"), value: durationText, x: margin, y: cardY, width: cardWidth, height: cardHeight, accentColor: accentColor, in: context)
+        drawSummaryCard(title: AppLocalization.string("ЗАПИСЕЙ"), value: "\(entryCount)", x: margin + cardWidth + cardGap, y: cardY, width: cardWidth, height: cardHeight, accentColor: accentColor, in: context)
+        drawSummaryCard(title: AppLocalization.string("ИТОГО"), value: totalText, x: margin + (cardWidth + cardGap) * 2, y: cardY, width: cardWidth, height: cardHeight, accentColor: accentColor, in: context)
     }
 
     // MARK: - Summary Card
@@ -3964,7 +3985,7 @@ enum DashboardReportRenderer {
     ) {
 
         drawText(
-            "ДАТА",
+            AppLocalization.string("ДАТА"),
             at: CGPoint(
                 x: 50,
                 y: y
@@ -3974,7 +3995,7 @@ enum DashboardReportRenderer {
         )
 
         drawText(
-            "НАЧАЛО",
+            AppLocalization.string("НАЧАЛО"),
             at: CGPoint(
                 x: 190,
                 y: y
@@ -3984,7 +4005,7 @@ enum DashboardReportRenderer {
         )
 
         drawText(
-            "КОНЕЦ",
+            AppLocalization.string("КОНЕЦ"),
             at: CGPoint(
                 x: 280,
                 y: y
@@ -3994,7 +4015,7 @@ enum DashboardReportRenderer {
         )
 
         drawText(
-            "ВРЕМЯ",
+            AppLocalization.string("ВРЕМЯ"),
             at: CGPoint(
                 x: 370,
                 y: y
@@ -4004,7 +4025,7 @@ enum DashboardReportRenderer {
         )
 
         drawText(
-            "СУММА",
+            AppLocalization.string("СУММА"),
             at: CGPoint(
                 x: 460,
                 y: y
@@ -4170,7 +4191,7 @@ enum DashboardReportRenderer {
         )
 
         drawText(
-            "se:cu tracker • Отчёт о рабочем времени",
+            AppLocalization.string("se:cu tracker • Отчёт о рабочем времени"),
             at: CGPoint(
                 x: margin,
                 y: 27

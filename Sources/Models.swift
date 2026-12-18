@@ -8,7 +8,7 @@ typealias TimeEntry = SchemaV5.TimeEntry
 enum MoneyFormatting {
     static func format(_ value: Double, suffix: String = "₽") -> String {
         let formatter = NumberFormatter()
-        formatter.locale = Locale(identifier: "ru_RU")
+        formatter.locale = AppLocalization.locale
         formatter.numberStyle = .decimal
         formatter.minimumFractionDigits = 2
         formatter.maximumFractionDigits = 2

@@ -4,6 +4,8 @@ import SwiftData
 import AppKit
 
 struct ClientsView: View {
+    @ObservedObject private var localizationSettings = AppSettings.shared
+
 
     @Environment(\.dismiss)
     private var dismiss
@@ -40,24 +42,24 @@ struct ClientsView: View {
                 .sheet(isPresented: $showingNewClient) {
 
             ClientEditorView(
-                title: "Новый клиент"
+                title: AppLocalization.string("Новый клиент")
             )
         }
         .sheet(item: $editingClient) { client in
 
             ClientEditorView(
-                title: "Редактировать клиента",
+                title: AppLocalization.string("Редактировать клиента"),
                 client: client
             )
         }
         .confirmationDialog(
-            "Удалить клиента?",
+            AppLocalization.string("Удалить клиента?"),
             isPresented: $showingDeleteConfirmation,
             titleVisibility: .visible
         ) {
 
             Button(
-                "Удалить",
+                AppLocalization.string("Удалить"),
                 role: .destructive
             ) {
 
@@ -66,20 +68,20 @@ struct ClientsView: View {
                 }
             }
 
-            Button("Отмена", role: .cancel) {}
+            Button(AppLocalization.string("Отмена"), role: .cancel) {}
 
         } message: {
 
             if let client = clientToDelete {
 
                 Text(
-                    "Клиент «\(client.name)» и его задачи будут удалены."
+                    AppLocalization.format("Клиент «%@» и его задачи будут удалены.", client.name)
                 )
 
             } else {
 
                 Text(
-                    "Клиент и связанные задачи будут удалены."
+                    AppLocalization.string("Клиент и связанные задачи будут удалены.")
                 )
             }
         }
@@ -93,11 +95,11 @@ struct ClientsView: View {
 
             VStack(alignment: .leading, spacing: 4) {
 
-                Text("Клиенты")
+                Text(AppLocalization.string("Клиенты"))
                     .font(.title2)
                     .bold()
 
-                Text("\(clients.count) клиентов")
+                Text(AppLocalization.format("%d клиентов", clients.count))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -109,7 +111,7 @@ struct ClientsView: View {
             } label: {
 
                 Label(
-                    "Новый клиент",
+                    AppLocalization.string("Новый клиент"),
                     systemImage: "plus"
                 )
             }
@@ -124,7 +126,7 @@ struct ClientsView: View {
                     .frame(width: 28, height: 28)
             }
             .buttonStyle(.plain)
-            .help("Закрыть")
+            .help(AppLocalization.string("Закрыть"))
         }
         .padding(20)
     }
@@ -188,13 +190,11 @@ struct ClientsView: View {
 
                 HStack(spacing: 8) {
 
-                    Text("\(client.tasks.count) задач")
+                    Text(AppLocalization.format("%d задач", client.tasks.count))
 
                     Text("•")
 
-                    Text(
-                        MoneyFormatting.format(client.hourlyRate, suffix: client.currencySuffix) + " / час"
-                    )
+                    Text(AppLocalization.format("%@ / час", MoneyFormatting.format(client.hourlyRate, suffix: client.currencySuffix)))
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -204,7 +204,7 @@ struct ClientsView: View {
 
             VStack(alignment: .trailing, spacing: 4) {
 
-                Text("СТАВКА")
+                Text(AppLocalization.string("СТАВКА"))
                     .font(.caption2)
                     .fontWeight(.semibold)
                     .foregroundStyle(.secondary)
@@ -222,7 +222,7 @@ struct ClientsView: View {
                 } label: {
 
                     Label(
-                        "Редактировать",
+                        AppLocalization.string("Редактировать"),
                         systemImage: "pencil"
                     )
                 }
@@ -237,7 +237,7 @@ struct ClientsView: View {
                 } label: {
 
                     Label(
-                        "Удалить",
+                        AppLocalization.string("Удалить"),
                         systemImage: "trash"
                     )
                 }
@@ -276,12 +276,12 @@ struct ClientsView: View {
                 .font(.system(size: 46))
                 .foregroundStyle(.secondary)
 
-            Text("Клиентов пока нет")
+            Text(AppLocalization.string("Клиентов пока нет"))
                 .font(.title3)
                 .bold()
 
             Text(
-                "Добавьте клиента, чтобы привязать к нему задачи и ставку."
+                AppLocalization.string("Добавьте клиента, чтобы привязать к нему задачи и ставку.")
             )
             .foregroundStyle(.secondary)
 
@@ -290,7 +290,7 @@ struct ClientsView: View {
             } label: {
 
                 Label(
-                    "Добавить клиента",
+                    AppLocalization.string("Добавить клиента"),
                     systemImage: "plus"
                 )
             }
@@ -381,6 +381,8 @@ final class ClientColorStore {
 // MARK: - Client Editor
 
 struct ClientEditorView: View {
+    @ObservedObject private var localizationSettings = AppSettings.shared
+
 
     @Environment(\.dismiss)
     private var dismiss
@@ -434,11 +436,12 @@ struct ClientEditorView: View {
         } ?? Color.blue
 
         let existingSuffix = client?.currencySuffix ?? "₽"
-        let presets = ["₽", "$", "€", "£", "¥", "₸", "₴", "₺", "Другая…"]
+        let customCurrencyOption = "__custom_currency__"
+        let presets = ["₽", "$", "€", "£", "¥", "₸", "₴", "₺", customCurrencyOption]
         let isPreset = presets.dropLast().contains(existingSuffix)
         _name = State(initialValue: initialName)
         _rate = State(initialValue: initialRate)
-        _currencyChoice = State(initialValue: isPreset ? existingSuffix : "Другая…")
+        _currencyChoice = State(initialValue: isPreset ? existingSuffix : customCurrencyOption)
         _customCurrencySuffix = State(initialValue: isPreset ? "" : existingSuffix)
         _clientColor = State(initialValue: initialColor)
     }
@@ -451,7 +454,7 @@ struct ClientEditorView: View {
         ) {
 
             HStack {
-                Text(title)
+                Text(AppLocalization.string(title))
                     .font(.title2)
                     .bold()
                 Spacer()
@@ -464,7 +467,7 @@ struct ClientEditorView: View {
                         .frame(width: 28, height: 28)
                 }
                 .buttonStyle(.plain)
-                .help("Закрыть")
+                .help(AppLocalization.string("Закрыть"))
             }
             .padding(.bottom, 24)
 
@@ -475,12 +478,12 @@ struct ClientEditorView: View {
                 spacing: 7
             ) {
 
-                Text("Название")
+                Text(AppLocalization.string("Название"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
                 TextField(
-                    "Название клиента",
+                    AppLocalization.string("Название клиента"),
                     text: $name
                 )
                 .textFieldStyle(.roundedBorder)
@@ -494,7 +497,7 @@ struct ClientEditorView: View {
                 spacing: 7
             ) {
 
-                Text("Ставка по умолчанию")
+                Text(AppLocalization.string("Ставка по умолчанию"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
@@ -506,27 +509,27 @@ struct ClientEditorView: View {
                     )
                     .textFieldStyle(.roundedBorder)
 
-                    Text("\(resolvedCurrencySuffix) / час")
+                    Text(AppLocalization.format("%@ / час", resolvedCurrencySuffix))
                         .foregroundStyle(.secondary)
                 }
             }
             .padding(.bottom, 14)
 
             VStack(alignment: .leading, spacing: 7) {
-                Text("Валюта клиента")
+                Text(AppLocalization.string("Валюта клиента"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
-                Picker("Валюта", selection: $currencyChoice) {
-                    ForEach(["₽", "$", "€", "£", "¥", "₸", "₴", "₺", "Другая…"], id: \.self) { item in
-                        Text(item).tag(item)
+                Picker(AppLocalization.string("Валюта"), selection: $currencyChoice) {
+                    ForEach(["₽", "$", "€", "£", "¥", "₸", "₴", "₺", "__custom_currency__"], id: \.self) { item in
+                        Text(item == "__custom_currency__" ? AppLocalization.string("Другая…") : item).tag(item)
                     }
                 }
                 .pickerStyle(.menu)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                if currencyChoice == "Другая…" {
-                    TextField("Своя приписка, например USD или баллов", text: $customCurrencySuffix)
+                if currencyChoice == "__custom_currency__" {
+                    TextField(AppLocalization.string("Своя приписка, например USD или баллов"), text: $customCurrencySuffix)
                         .textFieldStyle(.roundedBorder)
                 }
             }
@@ -539,7 +542,7 @@ struct ClientEditorView: View {
                 spacing: 8
             ) {
 
-                Text("Цвет клиента")
+                Text(AppLocalization.string("Цвет клиента"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
@@ -577,7 +580,7 @@ struct ClientEditorView: View {
                         )
                     }
 
-                    Text("Нажмите, чтобы выбрать цвет")
+                    Text(AppLocalization.string("Нажмите, чтобы выбрать цвет"))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
 
@@ -594,7 +597,7 @@ struct ClientEditorView: View {
                     spacing: 5
                 ) {
 
-                    Text("Задачи")
+                    Text(AppLocalization.string("Задачи"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
 
@@ -613,14 +616,14 @@ struct ClientEditorView: View {
 
             HStack {
 
-                Button("Отмена") {
+                Button(AppLocalization.string("Отмена")) {
                     dismiss()
                 }
 
                 Spacer()
 
                 Button(
-                    client == nil ? "Создать" : "Сохранить"
+                    AppLocalization.string(client == nil ? AppLocalization.string("Создать") : AppLocalization.string("Сохранить"))
                 ) {
                     save()
                 }
@@ -643,11 +646,11 @@ struct ClientEditorView: View {
     private var editorHeight: CGFloat {
         let hasTasks = !(client?.tasks.isEmpty ?? true)
         let baseHeight: CGFloat = hasTasks ? 470 : 430
-        return baseHeight + (currencyChoice == "Другая…" ? 48 : 0)
+        return baseHeight + (currencyChoice == "__custom_currency__" ? 48 : 0)
     }
 
     private var resolvedCurrencySuffix: String {
-        currencyChoice == "Другая…"
+        currencyChoice == "__custom_currency__"
             ? customCurrencySuffix.trimmingCharacters(in: .whitespacesAndNewlines)
             : currencyChoice
     }
@@ -738,6 +741,8 @@ struct ClientEditorView: View {
 // MARK: - Client Color Palette
 
 struct ClientColorPalette: View {
+    @ObservedObject private var localizationSettings = AppSettings.shared
+
 
     @Binding var selectedColor: Color
 
@@ -813,7 +818,7 @@ struct ClientColorPalette: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Цвет")
+            Text(AppLocalization.string("Цвет"))
                 .font(.headline)
 
             LazyVGrid(
@@ -846,7 +851,7 @@ struct ClientColorPalette: View {
             Divider().padding(.vertical, 1)
 
             HStack(spacing: 8) {
-                Text("Палитра оттенков")
+                Text(AppLocalization.string("Палитра оттенков"))
                     .font(.subheadline.weight(.medium))
                 Spacer()
                 RoundedRectangle(cornerRadius: 5)
