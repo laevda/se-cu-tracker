@@ -14,7 +14,6 @@ se\:cu tracker помогает учитывать рабочее время, о
   <img src="Screenshots/01.%20main.png" width="100%" alt="Главное окно">
 </p>
 
-[Открыть на GitHub](https://github.com/laevda/se-cu-tracker/blob/main/Screenshots/01.%20main.png)
 
 ### 02. Клиенты и проекты
 
@@ -22,7 +21,6 @@ se\:cu tracker помогает учитывать рабочее время, о
   <img src="Screenshots/02.%20clients.png" width="100%" alt="Клиенты и проекты">
 </p>
 
-[Открыть на GitHub](https://github.com/laevda/se-cu-tracker/blob/main/Screenshots/02.%20clients.png)
 
 ### 03. Настройки клиента
 
@@ -30,7 +28,6 @@ se\:cu tracker помогает учитывать рабочее время, о
   <img src="Screenshots/03.%20clients%20settings.png" width="100%" alt="Настройки клиента">
 </p>
 
-[Открыть на GitHub](https://github.com/laevda/se-cu-tracker/blob/main/Screenshots/03.%20clients%20settings.png)
 
 ### 04. Редактирование записей
 
@@ -38,7 +35,6 @@ se\:cu tracker помогает учитывать рабочее время, о
   <img src="Screenshots/04.%20editing.png" width="100%" alt="Редактирование записей">
 </p>
 
-[Открыть на GitHub](https://github.com/laevda/se-cu-tracker/blob/main/Screenshots/04.%20editing.png)
 
 ### 05. Синхронизация
 
@@ -46,7 +42,6 @@ se\:cu tracker помогает учитывать рабочее время, о
   <img src="Screenshots/05.%20sync.png" width="100%" alt="Синхронизация">
 </p>
 
-[Открыть на GitHub](https://github.com/laevda/se-cu-tracker/blob/main/Screenshots/05.%20sync.png)
 
 ### 06. Отчёты
 
@@ -54,7 +49,6 @@ se\:cu tracker помогает учитывать рабочее время, о
   <img src="Screenshots/06.%20report.png" width="100%" alt="Отчёты">
 </p>
 
-[Открыть на GitHub](https://github.com/laevda/se-cu-tracker/blob/main/Screenshots/06.%20report.png)
 
 ### 07. Подробные отчёты
 
@@ -62,7 +56,6 @@ se\:cu tracker помогает учитывать рабочее время, о
   <img src="Screenshots/07.%20detail%20report.png" width="100%" alt="Подробные отчёты">
 </p>
 
-[Открыть на GitHub](https://github.com/laevda/se-cu-tracker/blob/main/Screenshots/07.%20detail%20report.png)
 
 ### 08. Строка меню
 
@@ -70,7 +63,6 @@ se\:cu tracker помогает учитывать рабочее время, о
   <img src="Screenshots/08.%20menu-bar.png" width="100%" alt="Строка меню">
 </p>
 
-[Открыть на GitHub](https://github.com/laevda/se-cu-tracker/blob/main/Screenshots/08.%20menu-bar.png)
 
 ## Скачать
 
