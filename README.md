@@ -1,8 +1,8 @@
-# se:cu tracker
+# se\:cu tracker
 
 **Локальный трекер рабочего времени для macOS. Без подписок, обязательной регистрации и лишней сложности.**
 
-se:cu tracker помогает учитывать рабочее время, организовывать клиентов и проекты, управлять почасовыми ставками и рассчитывать стоимость выполненной работы.
+se\:cu tracker помогает учитывать рабочее время, организовывать клиентов и проекты, управлять почасовыми ставками и рассчитывать стоимость выполненной работы.
 
 Приложение создано для фрилансеров и творческих специалистов, которым важно понимать, на что уходит время, сколько стоит их работа и как прозрачно представить результаты клиенту.
 
@@ -10,31 +10,33 @@ se:cu tracker помогает учитывать рабочее время, о�
 
 ### 01. Главное окно
 
-![Главное окно](./Screenshots/01.%20main.png)
+\<p align="center">
+&#x20; \<img src="Screenshots/01.%20main.png" width="100%" alt="Главное окно">
+\</p>
 
 ### 02. Клиенты и проекты
 
-![Клиенты и проекты](./Screenshots/02.%20clients.png)
+\<p align="center">   \<img src="Screenshots/02.%20clients.png" width="100%" alt="Клиенты и проекты"> \</p>
 
 ### 03. Настройки клиента
 
-![Настройки клиента](./Screenshots/03.%20clients%20settings.png)
+\<p align="center">   \<img src="Screenshots/03.%20clients%20settings.png" width="100%" alt="Настройки клиента"> \</p>
 
 ### 04. Редактирование записей
 
-![Редактирование записей](./Screenshots/04.%20editing.png)
+\<p align="center">   \<img src="Screenshots/04.%20editing.png" width="100%" alt="Редактирование записей"> \</p>
 
 ### 05. Синхронизация
 
-![Синхронизация](./Screenshots/05.%20sync.png)
+\<p align="center">   \<img src="Screenshots/05.%20sync.png" width="100%" alt="Синхронизация"> \</p>
 
 ### 06. Отчёты
 
-![Отчёты](./Screenshots/06.%20report.png)
+\<p align="center">   \<img src="Screenshots/06.%20report.png" width="100%" alt="Отчёты"> \</p>
 
 ### 07. Подробные отчёты
 
-![Подробные отчёты](./Screenshots/07.%20detail%20report.png)
+\<p align="center">   \<img src="Screenshots/07.%20detail%20report.png" width="100%" alt="Подробные отчёты"> \</p>
 
 ## Скачать
 
@@ -67,11 +69,11 @@ se:cu tracker помогает учитывать рабочее время, о�
 1. Скачайте последнюю версию из раздела [Releases](../../releases).
 2. Откройте DMG-файл.
 3. Перетащите приложение в папку Applications.
-4. Запустите se:cu tracker.
+4. Запустите se\:cu tracker.
 
 ## Конфиденциальность
 
-se:cu tracker создан для локальной работы и хранения данных под контролем пользователя.
+se\:cu tracker создан для локальной работы и хранения данных под контролем пользователя.
 
 - Не требует регистрации.
 - Не имеет подписки.
@@ -98,7 +100,7 @@ All rights reserved.
 
 **A local-first time tracking app for macOS. No subscriptions, mandatory accounts or unnecessary complexity.**
 
-se:cu tracker helps freelancers and creative professionals track working hours, organize clients and projects, manage hourly rates, and calculate the value of their work.
+se\:cu tracker helps freelancers and creative professionals track working hours, organize clients and projects, manage hourly rates, and calculate the value of their work.
 
 It is designed for people who want to understand how their time is spent, keep track of their work, and present clear, transparent reports to clients.
 
@@ -106,31 +108,41 @@ It is designed for people who want to understand how their time is spent, keep t
 
 ### 01. Main Window
 
-![Main Window](./Screenshots/01.%20main.png)
+\<p align="center">   \<img src="Screenshots/01.%20main.png" width="100%" alt="Main Window"> \</p>
 
 ### 02. Clients & Projects
 
-![Clients and Projects](./Screenshots/02.%20clients.png)
+\<p align="center">   \<img src="Screenshots/02.%20clients.png" width="100%" alt="Clients and Projects"> \</p>
 
 ### 03. Client Settings
 
-![Client Settings](./Screenshots/03.%20clients%20settings.png)
+\<p align="center">
+&#x20; \<img src="Screenshots/03.%20clients%20settings.png" width="100%" alt="Client Settings">
+\</p>
 
 ### 04. Editing Time Entries
 
-![Editing Time Entries](./Screenshots/04.%20editing.png)
+\<p align="center">
+&#x20; \<img src="Screenshots/04.%20editing.png" width="100%" alt="Editing Time Entries">
+\</p>
 
 ### 05. Synchronization
 
-![Synchronization](./Screenshots/05.%20sync.png)
+\<p align="center">
+&#x20; \<img src="Screenshots/05.%20sync.png" width="100%" alt="Synchronization">
+\</p>
 
 ### 06. Reports
 
-![Reports](./Screenshots/06.%20report.png)
+\<p align="center">
+&#x20; \<img src="Screenshots/06.%20report.png" width="100%" alt="Reports">
+\</p>
 
 ### 07. Detailed Reports
 
-![Detailed Reports](./Screenshots/07.%20detail%20report.png)
+\<p align="center">
+&#x20; \<img src="Screenshots/07.%20detail%20report.png" width="100%" alt="Detailed Reports">
+\</p>
 
 ## Features
 
@@ -153,7 +165,7 @@ It is designed for people who want to understand how their time is spent, keep t
 
 1. Download the latest version from [Releases](../../releases).
 2. Open the DMG file.
-3. Drag se:cu tracker into your Applications folder.
+3. Drag se\:cu tracker into your Applications folder.
 4. Launch the app.
 
 ## Language
@@ -167,7 +179,7 @@ The application interface is available in **English and Russian**. You can switc
 
 ## Privacy
 
-se:cu tracker is designed for local use and user-controlled data storage.
+se\:cu tracker is designed for local use and user-controlled data storage.
 
 - No account required.
 - No subscription.
