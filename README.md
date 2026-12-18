@@ -10,33 +10,45 @@ se\:cu tracker помогает учитывать рабочее время, о
 
 ### 01. Главное окно
 
-\<p align="center">
-&#x20; \<img src="Screenshots/01.%20main.png" width="100%" alt="Главное окно">
-\</p>
+<p align="center">
+  <img src="Screenshots/01.%20main.png" width="100%" alt="Главное окно">
+</p>
 
 ### 02. Клиенты и проекты
 
-\<p align="center">   \<img src="Screenshots/02.%20clients.png" width="100%" alt="Клиенты и проекты"> \</p>
+<p align="center">
+  <img src="Screenshots/02.%20clients.png" width="100%" alt="Клиенты и проекты">
+</p>
 
 ### 03. Настройки клиента
 
-\<p align="center">   \<img src="Screenshots/03.%20clients%20settings.png" width="100%" alt="Настройки клиента"> \</p>
+<p align="center">
+  <img src="Screenshots/03.%20clients%20settings.png" width="100%" alt="Настройки клиента">
+</p>
 
 ### 04. Редактирование записей
 
-\<p align="center">   \<img src="Screenshots/04.%20editing.png" width="100%" alt="Редактирование записей"> \</p>
+<p align="center">
+  <img src="Screenshots/04.%20editing.png" width="100%" alt="Редактирование записей">
+</p>
 
 ### 05. Синхронизация
 
-\<p align="center">   \<img src="Screenshots/05.%20sync.png" width="100%" alt="Синхронизация"> \</p>
+<p align="center">
+  <img src="Screenshots/05.%20sync.png" width="100%" alt="Синхронизация">
+</p>
 
 ### 06. Отчёты
 
-\<p align="center">   \<img src="Screenshots/06.%20report.png" width="100%" alt="Отчёты"> \</p>
+<p align="center">
+  <img src="Screenshots/06.%20report.png" width="100%" alt="Отчёты">
+</p>
 
 ### 07. Подробные отчёты
 
-\<p align="center">   \<img src="Screenshots/07.%20detail%20report.png" width="100%" alt="Подробные отчёты"> \</p>
+<p align="center">
+  <img src="Screenshots/07.%20detail%20report.png" width="100%" alt="Подробные отчёты">
+</p>
 
 ## Скачать
 
@@ -108,41 +120,45 @@ It is designed for people who want to understand how their time is spent, keep t
 
 ### 01. Main Window
 
-\<p align="center">   \<img src="Screenshots/01.%20main.png" width="100%" alt="Main Window"> \</p>
+<p align="center">
+  <img src="Screenshots/01.%20main.png" width="100%" alt="Main Window">
+</p>
 
 ### 02. Clients & Projects
 
-\<p align="center">   \<img src="Screenshots/02.%20clients.png" width="100%" alt="Clients and Projects"> \</p>
+<p align="center">
+  <img src="Screenshots/02.%20clients.png" width="100%" alt="Clients and Projects">
+</p>
 
 ### 03. Client Settings
 
-\<p align="center">
-&#x20; \<img src="Screenshots/03.%20clients%20settings.png" width="100%" alt="Client Settings">
-\</p>
+<p align="center">
+  <img src="Screenshots/03.%20clients%20settings.png" width="100%" alt="Client Settings">
+</p>
 
 ### 04. Editing Time Entries
 
-\<p align="center">
-&#x20; \<img src="Screenshots/04.%20editing.png" width="100%" alt="Editing Time Entries">
-\</p>
+<p align="center">
+  <img src="Screenshots/04.%20editing.png" width="100%" alt="Editing Time Entries">
+</p>
 
 ### 05. Synchronization
 
-\<p align="center">
-&#x20; \<img src="Screenshots/05.%20sync.png" width="100%" alt="Synchronization">
-\</p>
+<p align="center">
+  <img src="Screenshots/05.%20sync.png" width="100%" alt="Synchronization">
+</p>
 
 ### 06. Reports
 
-\<p align="center">
-&#x20; \<img src="Screenshots/06.%20report.png" width="100%" alt="Reports">
-\</p>
+<p align="center">
+  <img src="Screenshots/06.%20report.png" width="100%" alt="Reports">
+</p>
 
 ### 07. Detailed Reports
 
-\<p align="center">
-&#x20; \<img src="Screenshots/07.%20detail%20report.png" width="100%" alt="Detailed Reports">
-\</p>
+<p align="center">
+  <img src="Screenshots/07.%20detail%20report.png" width="100%" alt="Detailed Reports">
+</p>
 
 ## Features
 
