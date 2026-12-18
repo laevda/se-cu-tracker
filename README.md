@@ -1,31 +1,40 @@
-
 # se:cu tracker
 
-**Локальный трекер рабочего времени для macOS. Без подписок, облачных сервисов и лишней сложности.**
+**Локальный трекер рабочего времени для macOS. Без подписок, обязательной регистрации и лишней сложности.**
 
 se:cu tracker помогает учитывать рабочее время, организовывать клиентов и проекты, управлять почасовыми ставками и рассчитывать стоимость выполненной работы.
 
-Приложение создано для фрилансеров и творческих специалистов, которым важно понимать, на что уходит время и сколько стоит их работа.
+Приложение создано для фрилансеров и творческих специалистов, которым важно понимать, на что уходит время, сколько стоит их работа и как прозрачно представить результаты клиенту.
 
 ## Скриншоты
 
-### Главное окно
-![Main Window](Screenshots/main-window.png)
+<p align="center">
+  <img src="Screenshots/01.%20main.png" width="100%" alt="Главное окно">
+</p>
 
-### Таймер в строке меню
-![Menu Bar Timer](Screenshots/menu-bar-timer.png)
+<p align="center">
+  <img src="Screenshots/02.%20clients.png" width="100%" alt="Клиенты и проекты">
+</p>
 
-### Ручное добавление времени
-![Manual Time Entry](Screenshots/manual-entry.png)
+<p align="center">
+  <img src="Screenshots/03.%20clients%20settings.png" width="100%" alt="Настройки клиента">
+</p>
 
-### История работы
-![Work History](Screenshots/work-history.png)
+<p align="center">
+  <img src="Screenshots/04.%20editing.png" width="100%" alt="Редактирование записей">
+</p>
 
-### Клиенты и проекты
-![Clients & Projects](Screenshots/clients-and-projects.png)
+<p align="center">
+  <img src="Screenshots/05.%20sync.png" width="100%" alt="Синхронизация">
+</p>
 
-### Отчёты
-![Reports](Screenshots/reports.png)
+<p align="center">
+  <img src="Screenshots/06.%20report.png" width="100%" alt="Отчёты">
+</p>
+
+<p align="center">
+  <img src="Screenshots/07.%20detail%20report.png" width="100%" alt="Подробный отчёт">
+</p>
 
 ## Скачать
 
@@ -33,22 +42,24 @@ se:cu tracker помогает учитывать рабочее время, о�
 
 ## Возможности
 
-- **Учёт рабочего времени** — отслеживание времени, затраченного на задачи и проекты.
-- **Клиенты и проекты** — организация рабочих процессов в одном месте.
-- **Гибкие почасовые ставки** — индивидуальные ставки для клиентов и отдельных задач.
+- **Учёт рабочего времени** — отслеживание времени с помощью встроенного таймера и возможность добавлять записи вручную.
+- **Клиенты и проекты** — организация рабочих процессов и задач в одном месте.
+- **Гибкие почасовые ставки** — индивидуальные ставки для клиентов и отдельных задач. Изменение ставки не влияет на уже созданные записи.
 - **История работы** — просмотр, редактирование и управление записями времени.
-- **Отчёты и экспорт** — выгрузка подробной истории работ в PDF и CSV.
+- **Учёт оплаты** — разделение выполненной работы на оплаченную и неоплаченную.
+- **Отчёты и экспорт** — подробные PDF-отчёты с разбивкой по клиентам, проектам и задачам, а также экспорт данных в CSV.
 - **Таймер в строке меню** — быстрый доступ к учёту времени прямо из macOS.
-- **Синхронизация данных** — синхронизация рабочих данных между устройствами.
-- **Светлая и тёмная тема** — автоматическое переключение оформления в соответствии с настройками macOS.
+- **Синхронизация данных** — возможность синхронизировать рабочие данные между Mac.
+- **Светлая и тёмная тема** — оформление в соответствии с настройками macOS.
+- **Два языка интерфейса** — русский и английский.
 
 ## Язык интерфейса
 
-В настоящее время приложение доступно на **русском языке**.
+Приложение доступно на **русском и английском языках**. Язык можно переключать непосредственно в настройках приложения.
 
 ## Системные требования
 
-- macOS 14 (Sonoma) или новее.
+- macOS 27 или новее.
 - Mac с процессором Apple Silicon.
 
 ## Установка
@@ -64,8 +75,8 @@ se:cu tracker создан для локальной работы и хране�
 
 - Не требует регистрации.
 - Не имеет подписки.
-- Не требует облачного аккаунта.
-- Рабочие данные остаются под вашим контролем.
+- Не требует отдельного облачного аккаунта.
+- Рабочие данные хранятся локально. Синхронизация между устройствами настраивается пользователем.
 
 ## Технологии
 
@@ -85,60 +96,8 @@ All rights reserved.
 
 # English
 
-**A local time tracking app for macOS. No subscriptions, cloud services or unnecessary complexity.**
+**A local-first time tracking app for macOS. No subscriptions, mandatory accounts or unnecessary complexity.**
 
 se:cu tracker helps freelancers and creative professionals track working hours, organize clients and projects, manage hourly rates, and calculate the value of their work.
 
-## Features
-
-- **Time Tracking** — track time spent on tasks and projects.
-- **Client & Project Management** — keep clients and projects organized in one place.
-- **Flexible Hourly Rates** — set default client rates and custom rates for individual tasks.
-- **Work History** — view, edit, and manage time entries.
-- **Reports & Export** — export work history to CSV and PDF.
-- **Menu Bar Timer** — access time tracking directly from the macOS menu bar.
-- **Data Synchronization** — sync work data between devices.
-- **Light & Dark Mode** — automatically adapts to your macOS appearance settings.
-
-## Download
-
-[Download the latest version](../../releases/latest)
-
-## Screenshots
-
-See the screenshots above.
-
-## Installation
-
-1. Download the latest version from [Releases](../../releases).
-2. Open the DMG file.
-3. Drag se:cu tracker into your Applications folder.
-4. Launch the app.
-
-## Language
-
-The application interface is currently available in **Russian only**.
-
-## Requirements
-
-- macOS 14 (Sonoma) or later.
-- Mac with Apple Silicon.
-
-## Privacy
-
-se:cu tracker is designed for local use and user-controlled data storage.
-
-- No account required.
-- No subscription.
-- No cloud account required.
-- Your work data stays under your control.
-
-## Technology
-
-Built with Swift, SwiftUI and SwiftData using native Apple technologies.
-
-## License
-
-All rights reserved.
-
-The source code is available for viewing. Copying, modifying, distributing or reusing the code without prior permission from the author is not permitted.
+It is designed for people who want to understand how their time is
