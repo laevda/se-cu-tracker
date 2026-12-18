@@ -3077,7 +3077,7 @@ enum DashboardReportRenderer {
         let formatter = DateFormatter()
         formatter.locale = locale
         formatter.timeZone = .current
-        formatter.dateFormat = AppLocalization.languageCode == "en" ? "MM/dd/yyyy" : "dd.MM.yyyy"
+        formatter.dateFormat = AppLocalization.languageCode == "en" ? "dd/MM/yyyy" : "dd.MM.yyyy"
 
         return formatter
     }

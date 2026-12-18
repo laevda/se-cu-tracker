@@ -7,7 +7,9 @@ enum AppLocalization {
     }
 
     static var locale: Locale {
-        Locale(identifier: languageCode)
+        // English UI uses the day-first format throughout the app, not the
+        // US month-first defaults associated with the generic "en" locale.
+        Locale(identifier: languageCode == "en" ? "en_GB" : "ru_RU")
     }
 
     private static var localizedBundle: Bundle {
@@ -32,16 +34,23 @@ enum AppLocalization {
     static func dateTime(_ date: Date) -> String {
         let formatter = DateFormatter()
         formatter.locale = locale
-        formatter.dateStyle = .long
-        formatter.timeStyle = .short
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = .current
+        if languageCode == "en" {
+            formatter.dateFormat = "dd/MM/yyyy HH:mm"
+        } else {
+            formatter.dateStyle = .long
+            formatter.timeStyle = .short
+        }
         return formatter.string(from: date)
     }
 
     static func formatDate(_ date: Date) -> String {
         let formatter = DateFormatter()
         formatter.locale = locale
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .none
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = .current
+        formatter.dateFormat = languageCode == "en" ? "dd/MM/yyyy" : "dd.MM.yyyy"
         return formatter.string(from: date)
     }
 }

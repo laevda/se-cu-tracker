@@ -314,7 +314,7 @@
 "Экспортировать PDF-отчёт по выбранной задаче" = "Export PDF report for selected task";
 "Язык" = "Language";
 "Язык / Language" = "Language";
-"дд.мм.гггг" = "dd.mm.yyyy";
+"дд.мм.гггг" = "DD/MM/YYYY";
 "мин" = "min";
 "сек" = "sec";
 "часы" = "hours";

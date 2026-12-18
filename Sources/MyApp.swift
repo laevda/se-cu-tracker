@@ -32,7 +32,7 @@ var body: some Scene {
             minHeight: 600
         )
         .preferredColorScheme(appSettings.theme.colorScheme)
-        .environment(\.locale, Locale(identifier: appSettings.language.rawValue))
+        .environment(\.locale, AppLocalization.locale)
         .task {
             hotKeyService.start()
         }
@@ -50,7 +50,7 @@ var body: some Scene {
             AppContainer.shared
         )
         .preferredColorScheme(appSettings.theme.colorScheme)
-        .environment(\.locale, Locale(identifier: appSettings.language.rawValue))
+        .environment(\.locale, AppLocalization.locale)
 
     } label: {
 

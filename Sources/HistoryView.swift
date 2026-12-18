@@ -799,7 +799,7 @@ struct HistoryView: View {
         formatter.locale = russianLocale
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.timeZone = .current
-        formatter.dateFormat = AppLocalization.languageCode == "en" ? "MM/dd/yyyy" : "dd.MM.yyyy"
+        formatter.dateFormat = AppLocalization.languageCode == "en" ? "dd/MM/yyyy" : "dd.MM.yyyy"
 
         return formatter.string(from: date)
     }
@@ -839,7 +839,7 @@ private struct DateTextField: View {
     private static var formatter: DateFormatter {
         let formatter = DateFormatter()
         formatter.locale = AppLocalization.locale
-        formatter.dateFormat = AppLocalization.languageCode == "en" ? "MM/dd/yyyy" : "dd.MM.yyyy"
+        formatter.dateFormat = AppLocalization.languageCode == "en" ? "dd/MM/yyyy" : "dd.MM.yyyy"
         return formatter
     }
 
